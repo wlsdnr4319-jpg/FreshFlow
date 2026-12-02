@@ -1,21 +1,29 @@
 from fastapi import HTTPException
 from pydantic import ValidationError
-from sqlalchemy import and_, select
-from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
+from datetime import date, timedelta
+from sqlalchemy import and_, select, func
+from sqlalchemy.exc import SQLAlchemyError, IntegrityError
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.models import (
     Client,
     CustomerOrder,
     OrderLine,
     Product,
+    PriceContractLine,
     Setting,
 )
 from app.schemas.order_detail import (
     OrderDetailResponse,
     OrderLineResponse,
+    OrderCancelResponse,
+    OrderCreateRequest,
+    OrderCreateResponse,
+    OrderListItem,
+    OrderStatus,
 )
-
+from app.services.inbound_service import get_base_date
+from app.services.price_contract_service import get_user_contract
 
 def get_my_order_detail(
     db: Session,
@@ -141,4 +149,271 @@ def get_my_order_detail(
                 ),
             },
         ) from None
+        # 여러 함수에서 동일한 형식으로 오류를 반환하기 위해 사용
+def _order_error(status_code: int, code: str, message: str) -> HTTPException:
+    return HTTPException(
+        status_code=status_code,
+        detail={"code": code, "message": message},
+    )
+
+# 날짜변환 및 검증함수
+def _parse_order_date(value: str | None, field: str) -> date | None:
+    if not value:
+        return None
+
+    try:
+        #문자열을 날짜 객체로 변환
+        return date.fromisoformat(value)
+    # 존재하지 않는 날짜나 잘못된 날짜 형식이면 오류 발생
+    except ValueError:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "VALIDATION_ERROR",
+                "message": "입력값을 확인해 주세요",
+                "fields": {field: "올바른 날짜를 입력해 주세요"},
+            },
+        ) from None
+
+
+# 5번. 내 주문 목록 조회
+def list_my_orders(
+    db: Session,
+    client_id: str,
+    *,
+    from_value: str | None,
+    to_value: str | None,
+    status: OrderStatus | None,
+) -> list[OrderListItem]:
+    # 1. 날짜 문자열 변환 및 검증
+    start = _parse_order_date(from_value, "from")
+    end = _parse_order_date(to_value, "to")
     
+    # 시작일과 종료일이 모두 입력되어 있고
+    # 시작일이 종료일보다 늦다면 잘못된 조회 기간으로 판단
+    if start is not None and end is not None and start > end:
+        raise _order_error(400, "BAD_DATE", "시작일은 종료일보다 늦을 수 없습니다")
+# 2. 프로젝트 기준 날짜 확인
+# 기준 날짜를 포함한 최근 30일의 주문을 조회
+    today = get_base_date(db)
+    if from_value is None and to_value is None:
+        start = today - timedelta(days=29)
+
+ # 3. 조회할 테이블 지정
+    order = CustomerOrder
+    stmt = (
+        select(
+            order.order_id,
+            order.order_date,
+            order.status,
+            order.shipped_date,
+            func.coalesce(func.sum(OrderLine.amount), 0).label("total_amount"),
+            func.count(OrderLine.line_no).label("line_count"),
+        )
+        .outerjoin(OrderLine, OrderLine.order_id == order.order_id)
+        .where(
+            order.client_id == client_id,
+            order.order_date <= today,
+        )
+        .group_by(order.order_id, order.order_date, order.status, order.shipped_date)
+        .order_by(order.order_date.desc(), order.order_id.desc())
+    )
+#  사용자가 입력한 조건만 추가
+
+ # 시작일이 있다면 시작일 이후의 주문만 조회
+    if start is not None:
+        stmt = stmt.where(order.order_date >= start)
+# 종료일이 있다면 종료일까지의 주문만 조회
+    if end is not None:
+        stmt = stmt.where(order.order_date <= end)
+# 주문 상태가 있다면 해당 상태의 주문만 조회
+    if status is not None:
+        stmt = stmt.where(order.status == status)
+
+    return [OrderListItem.model_validate(row) for row in db.execute(stmt).mappings()]
+
+# 주문 번호 자동 생성 함수
+def _next_order_id(db: Session, today: date) -> str:
+    prefix = f"ORD-{today:%Y%m%d}-"
+    last_id = db.scalar(
+        select(func.max(CustomerOrder.order_id))
+        .where(CustomerOrder.order_id.like(f"{prefix}____"))
+    )
+
+    seq = int(last_id[-4:]) + 1 if last_id is not None else 1
+    if seq > 9999:
+        raise _order_error(409, "ORDER_STATE", "기준 날짜의 주문 번호를 더 발급할 수 없습니다")
+
+    return f"{prefix}{seq:04d}"
+
+# 주문 불가능한 품종의 오류 확인 함수
+def _unavailable_item_error(
+    db: Session,
+    contract_id: str,
+    today: date,
+    item_code: str,
+    kind_code: str,
+) -> HTTPException:
+    product = db.get(Product, (item_code, kind_code))
+ #  오류 메시지에 사용할 상품명 생성
+    name = (
+        f"{product.item_name} {product.kind_name}"
+        if product is not None
+        else f"{item_code}/{kind_code}"
+    )
+
+    # 3번 계약 조회는 판매 중인 품종만 반환합니다.
+    # 빠진 품종이 계약에 없었는지, 판매 중단됐는지 구분합니다.
+    latest_active = db.scalar(
+        select(PriceContractLine.is_active)
+        .where(
+            PriceContractLine.contract_id == contract_id,
+            PriceContractLine.item_code == item_code,
+            PriceContractLine.kind_code == kind_code,
+            PriceContractLine.valid_from <= today,
+        )
+        .order_by(PriceContractLine.valid_from.desc())
+        .limit(1)
+    )
+ # 4. 판매 중단 여부 판단
+    if latest_active == 0:
+        return _order_error(400, "SALES_STOPPED", f"{name} 품종은 판매가 중단됐습니다")
+
+    return _order_error(400, "NOT_IN_CONTRACT", f"{name} 품종은 계약에 없습니다")
+
+
+# 4번. 주문하기
+def create_my_order(
+    sessions: sessionmaker,
+    client_id: str,
+    request: OrderCreateRequest,
+) -> OrderCreateResponse:
+    try:
+        with sessions.begin() as db:
+            # 새 주문 요청끼리 같은 번호를 계산하지 않도록 설정 행을 잠급니다.
+            setting = db.get(Setting, 1, with_for_update=True)
+            if setting is None:
+                raise _order_error(
+                    503, "SETTING_UNAVAILABLE", "기준 날짜가 설정되지 않았습니다",
+                )
+            today = setting.base_date
+
+            # 화면에 표시되는 3번 계약 조회와 같은 품종·가격을 씁니다.
+            contract = get_user_contract(db, client_id)
+            contract_id = contract.contract_id
+            if contract_id is None:
+                raise _order_error(
+                    400, "NO_CONTRACT", "확정된 계약이 없어 주문할 수 없습니다",
+                )
+
+            items = {(item.item_code, item.kind_code): item for item in contract.items}
+            seen = set()
+            lines = []
+
+            for line_no, line in enumerate(request.lines, start=1):
+                key = (line.item_code, line.kind_code)
+                item = items.get(key)
+
+                if item is None:
+                    raise _unavailable_item_error(db, contract_id, today, *key)
+
+                if key in seen:
+                    raise _order_error(
+                        400,
+                        "DUPLICATE_ITEM",
+                        f"{item.item_name} {item.kind_name} 품종이 중복됐습니다",
+                    )
+
+                seen.add(key)
+                lines.append(OrderLineResponse(
+                    line_no=line_no,
+                    item_code=item.item_code,
+                    kind_code=item.kind_code,
+                    item_name=item.item_name,
+                    kind_name=item.kind_name,
+                    qty=line.qty,
+                    unit_price=item.unit_price,
+                    amount=line.qty * item.unit_price,
+                ))
+
+            order_id = _next_order_id(db, today)
+            db.add(CustomerOrder(
+                order_id=order_id,
+                client_id=client_id,
+                contract_id=contract_id,
+                order_date=today,
+                status="접수",
+            ))
+
+            # 주문 줄의 FK가 가리킬 주문 행을 같은 트랜잭션에서 먼저 저장합니다.
+            try:
+                db.flush()
+            except IntegrityError as exc:
+                if getattr(exc.orig, "args", ())[:1] == (1062,):
+                    raise _order_error(
+                        409, "ORDER_STATE", "주문 번호가 겹쳤습니다. 다시 시도해 주세요",
+                    ) from None
+                raise
+
+            db.add_all([
+                OrderLine(
+                    order_id=order_id,
+                    line_no=line.line_no,
+                    item_code=line.item_code,
+                    kind_code=line.kind_code,
+                    qty=line.qty,
+                    unit_price=line.unit_price,
+                    amount=line.amount,
+                )
+                for line in lines
+            ])
+
+            result = OrderCreateResponse(
+                order_id=order_id,
+                contract_id=contract_id,
+                order_date=today,
+                status="접수",
+                total_amount=sum(line.amount for line in lines),
+                lines=lines,
+            )
+
+        return result
+    except SQLAlchemyError:
+        raise _order_error(500, "ORDER_WRITE_FAILED", "주문을 저장하지 못했습니다") from None
+
+
+# 8번. 사용자 주문 취소
+def cancel_my_order(
+    sessions: sessionmaker,
+    client_id: str,
+    order_id: str,
+) -> OrderCancelResponse:
+    try:
+        with sessions.begin() as db:
+            today = get_base_date(db)
+            order = db.scalar(
+                select(CustomerOrder)
+                .where(
+                    CustomerOrder.order_id == order_id,
+                    CustomerOrder.client_id == client_id,
+                    CustomerOrder.order_date <= today,
+                )
+                .with_for_update()
+            )
+
+            if order is None:
+                raise _order_error(404, "NOT_FOUND", "주문을 찾을 수 없습니다")
+
+            if order.status == "출고":
+                raise _order_error(409, "ORDER_STATE", "출고된 주문은 취소할 수 없습니다")
+
+            if order.status == "접수":
+                order.status = "취소"
+
+            result = OrderCancelResponse(order_id=order.order_id, status="취소")
+
+        return result
+    except SQLAlchemyError:
+        raise _order_error(
+            500, "ORDER_WRITE_FAILED", "주문 취소를 저장하지 못했습니다",
+        ) from None

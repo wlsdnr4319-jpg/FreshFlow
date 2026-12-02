@@ -57,7 +57,7 @@ API는 45개입니다 (42·43번은 박솔원 명세에서 보충, 44·45번은 
 | 6 | 내 주문 상세 | GET | `/api/user/orders/{order_id}` | 없음 | 주문과 주문 줄 | user | 05, 45 | 박솔원 |
 | 7 | 주문서 PDF | GET | `/api/user/orders/{order_id}/pdf` | 없음 | PDF 파일 | user | 06, 45 | 박솔원 |
 | 8 | 주문 취소 (user) | POST | `/api/user/orders/{order_id}/cancel` | 없음 | 바뀐 상태 | user | 07 | 박솔원 |
-| 9 | 거래처 목록 | GET | `/api/admin/clients` | 사용 여부 | 거래처 목록 (적용 수익률, 첫 주문일 포함) | admin | 08 | 소수민 |
+| 9 | 거래처 목록 | GET | `/api/admin/clients` | 사용 여부 | 거래처 목록 (담당자·연락처·주소, 적용 수익률, 첫 주문일, 주문 수 포함) | admin | 08 | 소수민 |
 | 10 | 거래처 등록·계정 발급 | POST | `/api/admin/clients` | 상호, 담당자, 연락처, 주소, 아이디, 초기 비밀번호, 조정값 | 거래처, 함께 만든 계약 번호 | admin | 08, 46 | 소수민 |
 | 11 | 거래처 수정·사용 중지·수익률 조정 | PATCH | `/api/admin/clients/{client_id}` | 바꿀 칸만 | 바뀐 거래처 | admin | 08, 09 | 소수민 |
 | 12 | 거래처 비밀번호 바꾸기 | PUT | `/api/admin/clients/{client_id}/password` | 새 비밀번호 | 없음 (204) | admin | 08, 46 | 소수민 |
@@ -178,10 +178,14 @@ X-CSRF-Protection: 1
 ### 9. 거래처 목록 `GET /api/admin/clients?active=1`
 
 ```json
-[ { "client_id": "CL-001", "name": "거래처A", "login_id": "fresh_mart01", "margin_adj": 0.02,
+[ { "client_id": "CL-001", "name": "거래처A", "manager": "담당자A", "phone": "010-0000-0001",
+    "address": "서울시 송파구", "login_id": "fresh_mart01", "margin_adj": 0.02,
     "applied_margin": 0.27, "first_order_date": "2024-01-01", "record_days": 1033,
-    "active": 1, "created_date": "2024-01-01" } ]
+    "order_count": 771, "active": 1, "created_date": "2024-01-01" } ]
 ```
+
+- `manager`·`phone`·`address`는 거래처 화면에 보여 주고 11번 수정 칸을 채우는 데 씁니다 (2026-12-02 추가, 화면설계서 SCR-09).
+- `order_count`는 취소를 뺀 주문 수입니다 (2026-12-02 추가).
 
 - `applied_margin` = 기본 수익률 + 그 거래처 조정값입니다 (REQ-09).
 - `first_order_date`는 그 거래처의 첫 주문일이고, 주문이 없으면 `null`입니다. `record_days` = 오늘 − 첫 주문일입니다. 28일★보다 작으면 판매량 예측에서 빠집니다 (REQ-34).
@@ -216,6 +220,14 @@ X-CSRF-Protection: 1
 
 - `margin_adj`를 바꾸면 다음에 만드는 계약의 추천가부터 반영합니다. 이미 확정한 계약과 지금 초안은 바꾸지 않습니다 (REQ-09).
 - `active: 0`으로 바꾸면 그 거래처는 로그인·주문이 막히고 다음 초안에서 빠집니다. 같은 트랜잭션에서 그 계정의 로그인 세션을 모두 폐기합니다(`client_disabled`). 거래처는 지우지 않습니다.
+
+### 12. 거래처 비밀번호 바꾸기 `PUT /api/admin/clients/{client_id}/password`
+
+```json
+{ "new_password": "init5678" }
+```
+
+- 응답 204. 비밀번호 규칙은 10번과 같습니다(UTF-8 1\~72바이트, bcrypt 해시로만 저장). 바꾸면 그 계정의 로그인 세션을 모두 폐기합니다(`password_reset`) (2026-12-02, 백엔드 구현에 맞춰 적음).
 - 아이디(`login_id`)는 바꿀 수 없습니다. 비밀번호는 12번으로 따로 바꾸고, 바꾸면 그 계정의 로그인 세션을 모두 폐기합니다(`password_reset`).
 
 ### 15. 기준 날짜 `PUT /api/admin/settings/base-date`

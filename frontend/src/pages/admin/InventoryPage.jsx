@@ -55,7 +55,6 @@ function InventoryPage() {
 
   return (
     <div>
-      <h1>재고·입고</h1>
 
       <div className="tabs">
         {['품종별 재고', '입고 로트'].map((t) => (

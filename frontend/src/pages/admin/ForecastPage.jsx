@@ -46,10 +46,7 @@ function ForecastPage() {
 
   return (
     <div>
-      <div className="forecast-head">
-        <h1>예측·발주 추천</h1>
-        <p className="notice">{rec.base_date ? `${rec.base_date} 기준 예측` : '예측이 아직 없습니다'}</p>
-      </div>
+      <p className="notice">{rec.base_date ? `${rec.base_date} 기준 예측` : '예측이 아직 없습니다'}</p>
 
       <div className="forecast-filters">
         {CATEGORIES.map((c) => (

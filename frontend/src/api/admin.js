@@ -1,4 +1,4 @@
-import { clientShares, dashboardSummary, fixedAlerts, lots, orders, priceForecast, products, salesForecast, weeklySales } from '../mocks/adminData'
+import { clients, clientShares, dashboardSummary, fixedAlerts, lots, orders, priceForecast, products, salesForecast, weeklySales } from '../mocks/adminData'
 import { keyOf } from '../utils/format'
 
 const TODAY = '2026-10-30' // 기준 날짜 (가짜)
@@ -364,4 +364,45 @@ export async function cancelOrder(orderId) {
   if (order.status === '출고') throw new Error('출고된 주문은 취소할 수 없습니다') // 실제 API는 409
   order.status = '취소'
   return { order_id: orderId, status: '취소' }
+}
+
+const BASE_MARGIN = 0.25 // 기본 수익률 (shortcut: 설정 API 13번 가짜가 생기면 거기서 읽는다)
+
+const findClient = (clientId) => {
+  const client = clients.find((c) => c.client_id === clientId)
+  if (!client) throw new Error('없는 거래처입니다') // 실제 API는 404
+  return client
+}
+
+// API 9번
+export async function getClients() {
+  return clients.map((c) => ({
+    ...c,
+    applied_margin: Math.round((BASE_MARGIN + c.margin_adj) * 10000) / 10000, // 0.25 + 0.03 = 0.28000000000000003 방지
+    record_days: c.first_order_date ? Math.round((new Date(TODAY) - new Date(c.first_order_date)) / 86400000) : 0,
+    order_count: orders.filter((o) => o.client_id === c.client_id && o.status !== '취소').length,
+  }))
+}
+
+// API 10번. 아이디가 겹치면 409. 비밀번호는 저장하지 않는다 (실제 서버는 bcrypt 해시만 저장)
+export async function createClient({ name, manager, phone, address, login_id, margin_adj }) {
+  if (clients.some((c) => c.login_id === login_id)) throw new Error('이미 쓰는 아이디입니다') // 409 LOGIN_ID_EXISTS
+  const client_id = `CL-${String(clients.length + 1).padStart(3, '0')}`
+  const client = { client_id, name, manager, phone, address, login_id, margin_adj, active: 1, created_date: TODAY, first_order_date: null }
+  clients.push(client)
+  // shortcut: 가짜 계약이 아직 없어 초안 번호만 만든다. 가격 계약 화면(SCR-06) 단계에서 초안도 만든다
+  return { ...client, contract_id: `CT-${TODAY.replaceAll('-', '')}-${client_id.replace('-', '')}` }
+}
+
+// API 11번. 바꿀 칸만 받는다
+export async function updateClient(clientId, changes) {
+  const client = findClient(clientId)
+  Object.assign(client, changes)
+  return { ...client }
+}
+
+// API 12번. 응답 204 (가짜는 저장하지 않는다)
+export async function resetClientPassword(clientId, newPassword) {
+  findClient(clientId)
+  if (!newPassword) throw new Error('새 비밀번호를 입력하세요') // 400
 }

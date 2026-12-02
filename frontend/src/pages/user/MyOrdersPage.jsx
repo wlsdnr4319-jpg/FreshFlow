@@ -36,7 +36,6 @@ function MyOrdersPage() {
 
   return (
     <div>
-      <h1>내 주문 내역</h1>
 
       <div className="orders-filters">
         <label>

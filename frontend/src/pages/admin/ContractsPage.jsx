@@ -1,5 +1,5 @@
 function ContractsPage() {
-  return <h1>가격 계약 (SCR-06)</h1>
+  return <p className="notice">SCR-06 준비 중</p>
 }
 
 export default ContractsPage

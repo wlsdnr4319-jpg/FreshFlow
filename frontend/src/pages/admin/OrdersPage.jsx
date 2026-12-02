@@ -64,7 +64,6 @@ function OrdersPage() {
 
   return (
     <div>
-      <h1>주문 관리</h1>
 
       <div className="order-filters">
         <label>
@@ -97,7 +96,7 @@ function OrdersPage() {
         나눠 출고하지 않습니다. 한 줄이라도 재고가 모자라면 출고할 수 없고, 경매에서 사서 입고 등록하면 그날 바로 출고할 수 있습니다.
       </p>
       {message && (
-        <p role="status" className="order-message">
+        <p role="status" className="message">
           {message}
         </p>
       )}

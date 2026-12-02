@@ -27,8 +27,24 @@ export const lots = [
   { lot_id: 'LOT-20261030-000002', item_code: '152', kind_code: '01', auction_date: '2026-10-30', expire_date: '2026-11-20', in_qty: 1300, in_price: 1800, current_qty: 1300 },
 ]
 
-// 출고 전(접수) 주문 수량 합계, 키는 'item_code-kind_code'
-export const pendingQty = { '253-00': 40, '226-00': 30, '151-00': 120, '152-01': 80 }
+// API 22·23 모양의 주문 (가짜). 접수 주문의 수량이 곧 '출고 전 주문' (재고·예측·알림이 여기서 센다)
+// 금액·품종 이름은 api 에서 붙인다. 딸기는 재고가 없어 ORD-20261030-0001 은 출고할 수 없다
+export const orders = [
+  { order_id: 'ORD-20261030-0001', client_id: 'CL-001', client_name: '싱싱마트', order_date: '2026-10-30', status: '접수', shipped_date: null,
+    lines: [
+      { line_no: 1, item_code: '253', kind_code: '00', qty: 40, unit_price: 8600 },
+      { line_no: 2, item_code: '226', kind_code: '00', qty: 30, unit_price: 15900 },
+    ] },
+  { order_id: 'ORD-20261029-0002', client_id: 'CL-002', client_name: '한빛식자재', order_date: '2026-10-29', status: '접수', shipped_date: null,
+    lines: [
+      { line_no: 1, item_code: '151', kind_code: '00', qty: 120, unit_price: 3900 },
+      { line_no: 2, item_code: '152', kind_code: '01', qty: 80, unit_price: 2350 },
+    ] },
+  { order_id: 'ORD-20261029-0001', client_id: 'CL-001', client_name: '싱싱마트', order_date: '2026-10-29', status: '출고', shipped_date: '2026-10-29',
+    lines: [{ line_no: 1, item_code: '411', kind_code: '05', qty: 90, unit_price: 5200 }] },
+  { order_id: 'ORD-20261028-0001', client_id: 'CL-002', client_name: '한빛식자재', order_date: '2026-10-28', status: '취소', shipped_date: null,
+    lines: [{ line_no: 1, item_code: '245', kind_code: '00', qty: 200, unit_price: 1250 }] },
+]
 
 // API 40번 요약 카드 (화면설계서 SCR-04 예시 값). expiring_lots 는 api 에서 로트로 센다
 export const dashboardSummary = {

@@ -39,3 +39,5 @@ button { cursor: pointer; }
 
 .link-btn { padding: 0; border: 0; background: none; color: var(--color-primary); text-decoration: underline; }
 .table tr.is-selected td { background: var(--color-bg); }
+
+.warn { color: var(--color-danger); }

@@ -1,8 +1,5 @@
 .inventory-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
 .inventory-filters select { margin-left: auto; }
-
-.warn { color: var(--color-danger); }
-
 .lot-card { margin-top: var(--space-4); }
 
 .tabs { display: flex; gap: var(--space-2); margin-bottom: var(--space-3); border-bottom: 1px solid var(--color-border); }

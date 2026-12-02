@@ -1,4 +1,4 @@
-import { clientShares, dashboardSummary, fixedAlerts, lots, pendingQty, priceForecast, products, salesForecast, weeklySales } from '../mocks/adminData'
+import { clientShares, dashboardSummary, fixedAlerts, lots, orders, priceForecast, products, salesForecast, weeklySales } from '../mocks/adminData'
 import { keyOf } from '../utils/format'
 
 const TODAY = '2026-10-30' // 기준 날짜 (가짜)
@@ -13,12 +13,20 @@ const liveLots = (p) =>
   )
 const sum = (list) => list.reduce((s, l) => s + l.current_qty, 0)
 
+// 출고 전(접수) 주문 수량 합계
+const pendingOf = (p) =>
+  orders
+    .filter((o) => o.status === '접수')
+    .flatMap((o) => o.lines)
+    .filter((l) => keyOf(l) === keyOf(p))
+    .reduce((s, l) => s + l.qty, 0)
+
 // API 29번
 export async function getInventory() {
   return products.map((p) => {
     const mine = liveLots(p)
     const stock = sum(mine)
-    const pending = pendingQty[keyOf(p)] ?? 0
+    const pending = pendingOf(p)
     return {
       ...p,
       stock_qty: stock,
@@ -245,7 +253,7 @@ export async function getRecommendations(category = '') {
   const until = addDays(TODAY, COVER_DAYS)
   const rows = products.filter(inCategory(category)).map((p) => {
     const mine = liveLots(p)
-    const pending = pendingQty[keyOf(p)] ?? 0
+    const pending = pendingOf(p)
     const endingToday = sum(mine.filter((l) => l.expire_date === TODAY))
     // 출고 전 주문이 오늘까지인 로트를 먼저 가져가고 남는 양만 뺀다. 음수도 그대로 둔다 (그만큼 더 산다)
     const available = sum(mine) - pending - Math.max(0, endingToday - pending)
@@ -269,4 +277,91 @@ export async function getRecommendations(category = '') {
     excluded_clients: unpredictableClients().map((c) => c.client_id),
     rows,
   }
+}
+
+const isShort = (line) => line.qty > sum(liveLots(line))
+
+// 소비기한 이른 로트부터 qty 만큼 고른다 (REQ-23). 재고가 모자라면 있는 만큼만
+const pickLots = (line) => {
+  let left = line.qty
+  return liveLots(line)
+    .sort((a, b) => a.expire_date.localeCompare(b.expire_date))
+    .map((lot) => {
+      const qty = Math.min(left, lot.current_qty)
+      left -= qty
+      return { lot, qty }
+    })
+    .filter((p) => p.qty > 0)
+}
+
+// 줄 금액·품종 이름과 총금액을 붙인다
+const withAmount = (o) => {
+  const lines = o.lines.map((l) => ({ ...l, ...itemOf(productOf(l)), amount: l.qty * l.unit_price }))
+  return { ...o, lines, total_amount: lines.reduce((s, l) => s + l.amount, 0) }
+}
+
+const findOrder = (orderId) => {
+  const order = orders.find((o) => o.order_id === orderId)
+  if (!order) throw new Error('없는 주문입니다') // 실제 API는 404
+  return order
+}
+
+// API 22번 (값을 비우면 걸러내지 않음). 주문 번호에 날짜가 있어서 번호 늦은 순 = 주문일 늦은 순
+export async function getOrders({ from = '', to = '', clientId = '', status = '' } = {}) {
+  return orders
+    .filter(
+      (o) =>
+        (!from || o.order_date >= from) &&
+        (!to || o.order_date <= to) &&
+        (!clientId || o.client_id === clientId) &&
+        (!status || o.status === status),
+    )
+    .map((o) => {
+      const { lines, ...rest } = withAmount(o)
+      return { ...rest, line_count: lines.length, short: o.status === '접수' && o.lines.some(isShort) }
+    })
+    .sort((a, b) => b.order_id.localeCompare(a.order_id))
+}
+
+// API 23번. 줄마다 재고·모자란 양·출고하면 줄일 로트 미리보기 (저장하지 않음)
+export async function getOrder(orderId) {
+  const o = withAmount(findOrder(orderId))
+  return {
+    ...o,
+    lines: o.lines.map((l) => {
+      const stock = sum(liveLots(l))
+      return {
+        ...l,
+        stock_qty: stock,
+        short: l.qty > stock,
+        short_qty: Math.max(0, l.qty - stock),
+        picks: pickLots(l).map(({ lot, qty }) => ({ lot_id: lot.lot_id, expire_date: lot.expire_date, qty })),
+      }
+    }),
+  }
+}
+
+// API 24번. 한 줄이라도 모자라면 아무것도 바꾸지 않는다 (나눠 출고 없음)
+export async function shipOrder(orderId) {
+  const order = findOrder(orderId)
+  if (order.status === '취소') throw new Error('취소된 주문은 출고할 수 없습니다') // 실제 API는 409
+  if (order.status === '출고') return { order_id: orderId, status: '출고', shipped_date: order.shipped_date, picked: [] } // 재고를 다시 줄이지 않는다
+  if (order.lines.some(isShort)) throw new Error('재고가 부족해 주문을 출고할 수 없습니다') // 409 INSUFFICIENT_STOCK
+  const picked = order.lines.flatMap((l) =>
+    pickLots(l).map(({ lot, qty }) => {
+      lot.current_qty -= qty
+      return { item_code: l.item_code, kind_code: l.kind_code, lot_id: lot.lot_id, qty }
+    }),
+  )
+  order.status = '출고'
+  order.shipped_date = TODAY
+  return { order_id: orderId, status: '출고', shipped_date: TODAY, picked }
+}
+
+// API 25번. 접수일 때만 취소, 이미 취소면 그대로
+export async function cancelOrder(orderId) {
+  const order = findOrder(orderId)
+  if (order.status === '출고') throw new Error('출고된 주문은 취소할 수 없습니다') // 실제 API는 409
+  order.status = '취소'
+  return { order_id: orderId, status: '취소' }
 }

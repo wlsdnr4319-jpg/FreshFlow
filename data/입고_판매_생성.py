@@ -383,28 +383,27 @@ def run_simulation():
                 day_sold = req_qty
                 day_sales_amount = req_amount
 
-            # 4. 합계 행: 출고·폐기·입고 중 하나라도 있으면 생성
-            if day_in > 0 or day_sold > 0 or day_discarded > 0:
-                end_stock = sum(
-                    lot.current_qty
-                    for lot in active_by_key[key]
-                    if lot.auction_date <= cur <= lot.expire_date
-                )
-                daily_rows.append(
-                    {
-                        "date": cur.isoformat(),
-                        "item_code": meta.item_code,
-                        "kind_code": meta.kind_code,
-                        "item_name": meta.item_name,
-                        "kind_name": meta.kind_name,
-                        "category": meta.category,
-                        "unit": "kg",
-                        "sold_qty": day_sold,
-                        "sales_amount": day_sales_amount,
-                        "discarded_qty": day_discarded,
-                        "end_stock_qty": end_stock,
-                    }
-                )
+            # 4. 합계 행: 전 기간 모든 날짜·모든 품종에 대해 매일 생성 (매출/입고/폐기 0인 날 포함)
+            end_stock = sum(
+                lot.current_qty
+                for lot in active_by_key[key]
+                if lot.auction_date <= cur <= lot.expire_date
+            )
+            daily_rows.append(
+                {
+                    "date": cur.isoformat(),
+                    "item_code": meta.item_code,
+                    "kind_code": meta.kind_code,
+                    "item_name": meta.item_name,
+                    "kind_name": meta.kind_name,
+                    "category": meta.category,
+                    "unit": "kg",
+                    "sold_qty": day_sold,
+                    "sales_amount": day_sales_amount,
+                    "discarded_qty": day_discarded,
+                    "end_stock_qty": end_stock,
+                }
+            )
 
         cur += timedelta(days=1)
 
@@ -412,7 +411,7 @@ def run_simulation():
     all_lots.sort(key=lambda lot: (lot.auction_date, lot.lot_id))
     daily_rows.sort(key=lambda r: (r["date"], r["item_code"], r["kind_code"]))
 
-    with (DATA_DIR / "입고_로트.csv").open("w", encoding="utf-8", newline="") as f:
+    with (DATA_DIR / "입고_로트.csv").open("w", encoding="utf-8-sig", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=LOT_HEADERS)
         writer.writeheader()
         for lot in all_lots:
@@ -437,7 +436,7 @@ def run_simulation():
                 }
             )
 
-    with (DATA_DIR / "일별_판매폐기.csv").open("w", encoding="utf-8", newline="") as f:
+    with (DATA_DIR / "일별_판매폐기.csv").open("w", encoding="utf-8-sig", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=DAILY_HEADERS)
         writer.writeheader()
         writer.writerows(daily_rows)
@@ -454,6 +453,11 @@ def verify_csvs(pending_by_key: dict[tuple[str, str], int]) -> None:
     products = load_products()
     shipped_by_day, _, _ = load_orders()
     price_map, _ = load_master_prices(set(products.keys()))
+
+    for fname in ("입고_로트.csv", "일별_판매폐기.csv"):
+        assert (DATA_DIR / fname).read_bytes().startswith(b"\xef\xbb\xbf"), (
+            f"UTF-8 BOM 누락: {fname}"
+        )
 
     with (DATA_DIR / "입고_로트.csv").open(encoding="utf-8-sig", newline="") as f:
         lots = list(csv.DictReader(f))
@@ -541,10 +545,22 @@ def verify_csvs(pending_by_key: dict[tuple[str, str], int]) -> None:
 
     assert total_sold == expected_sold_total and total_sales_amt == expected_amt_total
 
-    # 전 품종·전 일자 재고 흐름식 검증: prev_end + in - sold - disc == end_stock
+    # 전 품종·전 일자 연속성 및 재고 흐름식 검증: prev_end + in - sold - disc == end_stock
+    assert set(daily_map.keys()) == set(shipped_by_day.keys()), (
+        f"일별 행 품종 불일치: {set(shipped_by_day.keys()) ^ set(daily_map.keys())}"
+    )
+    global_start = min(d for days in daily_map.values() for d in days)
+    expected_num_days = (BASE_DATE - global_start).days + 1
     for key in sorted(daily_map.keys()):
         prev_end = 0
         all_days = sorted(daily_map[key].keys())
+        assert (
+            all_days[0] == global_start
+            and all_days[-1] == BASE_DATE
+            and len(all_days) == expected_num_days
+        ), (
+            f"일별 행 날짜 연속성 불일치 {key}: {all_days[0]}..{all_days[-1]} ({len(all_days)}/{expected_num_days})"
+        )
         for d in all_days:
             rec = daily_map[key][d]
             day_in = inbound_by_key_day[key].get(d, 0)

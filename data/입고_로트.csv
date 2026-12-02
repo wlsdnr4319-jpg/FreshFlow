@@ -1,4 +1,4 @@
-lot_id,item_code,kind_code,item_name,kind_name,unit,auction_date,expire_date,in_qty,in_price,total_amount,current_qty,discarded_qty,discarded_date
+﻿lot_id,item_code,kind_code,item_name,kind_name,unit,auction_date,expire_date,in_qty,in_price,total_amount,current_qty,discarded_qty,discarded_date
 LOT-20231106-000001,421,02,오렌지,수입,kg,2023-11-06,2023-11-27,28,5697,159516,0,0,
 LOT-20231107-000001,151,00,고구마,밤,kg,2023-11-07,2023-11-28,243,3000,729000,0,0,
 LOT-20231107-000002,152,00,감자,감자,kg,2023-11-07,2023-11-28,796,2189,1742444,0,0,

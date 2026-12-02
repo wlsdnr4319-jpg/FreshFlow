@@ -1,5 +1,206 @@
+import { useEffect, useState } from 'react'
+import { cancelOrder, getOrder, getOrders, shipOrder } from '../../api/admin'
+import { fmt, nameOf } from '../../utils/format'
+import './OrdersPage.css'
+
+const STATUSES = ['접수', '출고', '취소', '전체']
+
 function OrdersPage() {
-  return <h1>주문 관리 (SCR-05)</h1>
+  // shortcut: 기간 기본값은 기준 날짜(2026-10-30) 앞 30일로 고정. 기준 날짜 API(15번)를 붙이면 거기서 계산한다
+  const [from, setFrom] = useState('2026-10-01')
+  const [to, setTo] = useState('2026-10-30')
+  const [clientId, setClientId] = useState('') // '' = 거래처 전체
+  const [status, setStatus] = useState('접수')
+  const [list, setList] = useState(null)
+  const [selectedId, setSelectedId] = useState(null) // 누른 주문 번호
+  const [detail, setDetail] = useState(null)
+  const [message, setMessage] = useState('')
+  const [version, setVersion] = useState(0) // 출고·취소 뒤 올려서 목록·상세를 다시 받는다
+
+  useEffect(() => {
+    let ignore = false // 기간을 빨리 바꿀 때 늦게 온 예전 응답은 버린다
+    getOrders({ from, to }).then((d) => {
+      if (!ignore) setList(d)
+    })
+    return () => {
+      ignore = true
+    }
+  }, [from, to, version])
+
+  useEffect(() => {
+    if (!selectedId) return
+    let ignore = false
+    getOrder(selectedId).then((d) => {
+      if (!ignore) setDetail(d)
+    })
+    return () => {
+      ignore = true
+    }
+  }, [selectedId, version])
+
+  // 출고·취소 공통: 결과 문구를 띄우고 목록·상세를 다시 받는다
+  async function act(action, orderId, doneText) {
+    try {
+      await action(orderId)
+      setMessage(`${orderId} ${doneText}`)
+    } catch (e) {
+      setMessage(e.message)
+    }
+    setVersion((v) => v + 1)
+  }
+
+  function cancel(orderId) {
+    if (window.confirm(`${orderId} 주문을 취소할까요? 되돌릴 수 없습니다`)) act(cancelOrder, orderId, '취소했습니다')
+  }
+
+  if (!list) return <p>불러오는 중…</p>
+
+  // 거래처 고르기 목록은 받은 주문에서 뽑는다 (shortcut: 거래처 목록 API 9번 가짜가 생기면 그걸 쓴다)
+  const clients = [...new Map(list.map((o) => [o.client_id, o.client_name]))]
+  const mine = list.filter((o) => !clientId || o.client_id === clientId)
+  const countOf = (s) => (s === '전체' ? mine.length : mine.filter((o) => o.status === s).length)
+  const shown = mine.filter((o) => status === '전체' || o.status === status)
+  const showStock = detail?.status === '접수' // 재고·로트 미리보기는 출고 전 주문에만 의미가 있다
+
+  return (
+    <div>
+      <h1>주문 관리</h1>
+
+      <div className="order-filters">
+        <label>
+          기간 <input className="input" type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
+        </label>
+        ~
+        <input className="input" type="date" aria-label="기간 끝" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
+        <select className="input" aria-label="거래처" value={clientId} onChange={(e) => setClientId(e.target.value)}>
+          <option value="">거래처 전체</option>
+          {clients.map(([id, name]) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </select>
+        {STATUSES.map((s) => (
+          <button
+            key={s}
+            type="button"
+            className={s === status ? 'btn btn-primary' : 'btn'}
+            aria-pressed={s === status}
+            onClick={() => setStatus(s)}
+          >
+            {s} {countOf(s)}
+          </button>
+        ))}
+      </div>
+
+      <p className="notice">
+        나눠 출고하지 않습니다. 한 줄이라도 재고가 모자라면 출고할 수 없고, 경매에서 사서 입고 등록하면 그날 바로 출고할 수 있습니다.
+      </p>
+      {message && (
+        <p role="status" className="order-message">
+          {message}
+        </p>
+      )}
+
+      <table className="table">
+        <thead>
+          <tr>
+            <th>주문번호</th>
+            <th>주문일</th>
+            <th>거래처</th>
+            <th className="num">품종 수</th>
+            <th className="num">총금액</th>
+            <th>상태</th>
+            <th>처리</th>
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((o) => (
+            <tr key={o.order_id} className={o.order_id === selectedId ? 'is-selected' : ''}>
+              <td>
+                <button type="button" className="link-btn" onClick={() => setSelectedId(o.order_id)}>
+                  {o.order_id}
+                </button>
+              </td>
+              <td>{o.order_date}</td>
+              <td>{o.client_name}</td>
+              <td className="num">{o.line_count}종</td>
+              <td className="num">{fmt(o.total_amount)}원</td>
+              <td>
+                {o.status}
+                {o.short && <span className="warn"> · 재고 부족</span>}
+                {o.shipped_date && ` · ${o.shipped_date}`}
+              </td>
+              <td>
+                {o.status === '접수' && (
+                  <div className="order-actions">
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={o.short}
+                      onClick={() => act(shipOrder, o.order_id, '출고했습니다')}
+                    >
+                      출고
+                    </button>
+                    <button type="button" className="btn" onClick={() => cancel(o.order_id)}>
+                      취소
+                    </button>
+                  </div>
+                )}
+              </td>
+            </tr>
+          ))}
+          {shown.length === 0 && (
+            <tr>
+              <td colSpan="7">주문이 없습니다</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+
+      {detail && detail.order_id === selectedId && (
+        <section className="order-detail">
+          <h2>
+            {detail.order_id} · {detail.client_name} · {detail.status} · 총 {fmt(detail.total_amount)}원
+          </h2>
+          <table className="table">
+            <thead>
+              <tr>
+                <th>품종</th>
+                <th className="num">수량</th>
+                <th className="num">계약가(원/kg)</th>
+                <th className="num">금액</th>
+                {showStock && (
+                  <>
+                    <th className="num">재고</th>
+                    <th className="num">모자란 양</th>
+                    <th>출고하면 줄일 로트 (소비기한 빠른 순)</th>
+                  </>
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {detail.lines.map((l) => (
+                <tr key={l.line_no}>
+                  <td>{nameOf(l)}</td>
+                  <td className="num">{fmt(l.qty)}kg</td>
+                  <td className="num">{fmt(l.unit_price)}</td>
+                  <td className="num">{fmt(l.amount)}원</td>
+                  {showStock && (
+                    <>
+                      <td className="num">{fmt(l.stock_qty)}kg</td>
+                      <td className="num">{l.short ? <span className="warn">{fmt(l.short_qty)}kg</span> : '-'}</td>
+                      <td>{l.picks.map((p) => `${p.lot_id} (${p.expire_date}까지) ${fmt(p.qty)}kg`).join(', ') || '없음'}</td>
+                    </>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+    </div>
+  )
 }
 
 export default OrdersPage

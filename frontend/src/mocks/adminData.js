@@ -1,3 +1,5 @@
+import { keyOf } from '../utils/format'
+
 // 가짜 데이터. 품종 코드·이름은 data/품종_소비기한.csv, 로트는 API 27번 모양 (기준 날짜 2026-10-30)
 export const products = [
   { item_code: '253', kind_code: '00', item_name: '깻잎', kind_name: '깻잎', category: '채소', shelf_days: 6 },
@@ -63,4 +65,34 @@ export const weeklySales = Array.from({ length: 13 }, (_, i) => {
 export const clientShares = [
   { client_id: 'CL-001', name: '싱싱마트', share: { 채소: 0.45, 나물: 0.7, 과일: 0.6, 버섯: 0.35, 서류: 0.55 } },
   { client_id: 'CL-002', name: '한빛식자재', share: { 채소: 0.55, 나물: 0.3, 과일: 0.4, 버섯: 0.65, 서류: 0.45 } },
+]
+
+// API 37·38 예측 (가짜). 머신러닝 담당이 매일 넣는 sales_forecast·price_forecast 모양, 기준 날짜 2026-10-30
+// 품종별 하루 판매량 기준(kg, 두 거래처 합). 거래처 몫은 clientShares, 날마다 ±15% 흔든다
+// 그린푸드(CL-003)는 주문 기록이 28일보다 짧아 예측이 없다 (fixedAlerts 의 forecast 알림)
+const DAILY_QTY = { '253-00': 35, '245-00': 220, '211-06': 300, '252-00': 30, '226-00': 45, '411-05': 120, '317-00': 40, '151-00': 260, '152-01': 330 }
+export const salesForecast = clientShares.flatMap((c) =>
+  products.flatMap((p) =>
+    Array.from({ length: 7 }, (_, d) => ({
+      client_id: c.client_id,
+      item_code: p.item_code,
+      kind_code: p.kind_code,
+      target_date: new Date(Date.UTC(2026, 9, 31 + d)).toISOString().slice(0, 10), // 10-31 ~ 11-06
+      pred_qty: Math.round(DAILY_QTY[keyOf(p)] * c.share[p.category] * (1 + 0.15 * Math.sin(d + 1)) * 10) / 10,
+    })),
+  ),
+)
+
+// 품종별 오늘 경락가와 2주차(11-07~11-13) 평균 경락가 예측 (원/kg)
+// use_model 0 = 검증에서 '오늘 가격 그대로'보다 못한 품종, volatile 1 = 변동 큼 (REQ-11·42)
+export const priceForecast = [
+  { item_code: '253', kind_code: '00', today_price: 6900, pred_price: 7400, use_model: 1, volatile: 1 },
+  { item_code: '245', kind_code: '00', today_price: 1000, pred_price: 960, use_model: 1, volatile: 0 },
+  { item_code: '211', kind_code: '06', today_price: 820, pred_price: 910, use_model: 1, volatile: 0 },
+  { item_code: '252', kind_code: '00', today_price: 4600, pred_price: 4450, use_model: 1, volatile: 0 },
+  { item_code: '226', kind_code: '00', today_price: 12800, pred_price: 14100, use_model: 0, volatile: 1 },
+  { item_code: '411', kind_code: '05', today_price: 4200, pred_price: 4150, use_model: 1, volatile: 0 },
+  { item_code: '317', kind_code: '00', today_price: 3300, pred_price: 3380, use_model: 1, volatile: 0 },
+  { item_code: '151', kind_code: '00', today_price: 3000, pred_price: 3100, use_model: 1, volatile: 0 },
+  { item_code: '152', kind_code: '01', today_price: 1800, pred_price: 1860, use_model: 1, volatile: 0 },
 ]

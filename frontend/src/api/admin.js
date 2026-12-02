@@ -1,4 +1,4 @@
-import { clientShares, dashboardSummary, fixedAlerts, lots, pendingQty, products, weeklySales } from '../mocks/adminData'
+import { clientShares, dashboardSummary, fixedAlerts, lots, pendingQty, priceForecast, products, salesForecast, weeklySales } from '../mocks/adminData'
 import { keyOf } from '../utils/format'
 
 const TODAY = '2026-10-30' // 기준 날짜 (가짜)
@@ -203,5 +203,70 @@ export async function getDashboard({ unit = 'week', group = 'category', clientId
       name,
       sales_amount: weeklySales.reduce((sum, r) => sum + Math.round(r.sales_amount * share[r.key]), 0),
     })),
+  }
+}
+
+// 주문 기록이 28일보다 짧아 예측에서 빠진 거래처 (알림 가짜 데이터와 같은 것을 쓴다)
+const unpredictableClients = () =>
+  fixedAlerts
+    .filter((a) => a.type === 'forecast')
+    .map((a) => ({ client_id: a.client_id, name: a.client_name, record_days: a.record_days }))
+
+// API 37번 (품종을 비우면 모든 품종)
+export async function getSalesForecast({ itemCode = '', kindCode = '' } = {}) {
+  return {
+    base_date: TODAY,
+    unpredictable_clients: unpredictableClients(),
+    rows: salesForecast.filter(
+      (r) => (!itemCode || r.item_code === itemCode) && (!kindCode || r.kind_code === kindCode),
+    ),
+  }
+}
+
+const inCategory = (category) => (r) => !category || productOf(r).category === category
+
+// API 38번
+export async function getPriceForecast(category = '') {
+  return {
+    base_date: TODAY,
+    rows: priceForecast.filter(inCategory(category)).map((r) => ({
+      ...itemOf(productOf(r)),
+      ...r,
+      change_rate: Math.round((r.pred_price / r.today_price - 1) * 10000) / 10000,
+    })),
+  }
+}
+
+const COVER_DAYS = 1 // 다음 구매까지 일수 (경매 매일, 당일 입고)
+const SAFETY_RATE = 0.05
+
+// API 39번
+export async function getRecommendations(category = '') {
+  const until = addDays(TODAY, COVER_DAYS)
+  const rows = products.filter(inCategory(category)).map((p) => {
+    const mine = liveLots(p)
+    const pending = pendingQty[keyOf(p)] ?? 0
+    const endingToday = sum(mine.filter((l) => l.expire_date === TODAY))
+    // 출고 전 주문이 오늘까지인 로트를 먼저 가져가고 남는 양만 뺀다. 음수도 그대로 둔다 (그만큼 더 산다)
+    const available = sum(mine) - pending - Math.max(0, endingToday - pending)
+    const pred = salesForecast
+      .filter((r) => keyOf(r) === keyOf(p) && r.target_date > TODAY && r.target_date <= until)
+      .reduce((s, r) => s + r.pred_qty, 0)
+    const predQty = Math.round(pred * 10) / 10
+    const safety = Math.ceil(predQty * SAFETY_RATE - 1e-9) // 60 × 0.05 = 3.0000000000000004 같은 오차로 1kg 더 올리지 않게
+    return {
+      ...itemOf(p),
+      pred_qty: predQty,
+      available_qty: available,
+      safety_qty: safety,
+      recommend_qty: Math.max(0, Math.ceil(predQty + safety - available)),
+    }
+  })
+  return {
+    base_date: TODAY,
+    cover_days: COVER_DAYS,
+    safety_rate: SAFETY_RATE,
+    excluded_clients: unpredictableClients().map((c) => c.client_id),
+    rows,
   }
 }

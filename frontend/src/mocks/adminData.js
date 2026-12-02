@@ -46,6 +46,14 @@ export const orders = [
     lines: [{ line_no: 1, item_code: '245', kind_code: '00', qty: 200, unit_price: 1250 }] },
 ]
 
+// API 9번 거래처 (가짜). 담당자·연락처·주소는 화면설계서 SCR-09 예시. 비밀번호는 저장하지 않는다
+// 그린푸드는 10-27 에 첫 주문이라 기록 3일 (예측 불가 알림과 같은 값)
+export const clients = [
+  { client_id: 'CL-001', name: '싱싱마트', manager: '김담당', phone: '010-0000-0001', address: '서울시 송파구', login_id: 'client_a', margin_adj: 0.03, active: 1, created_date: '2023-11-01', first_order_date: '2023-11-06' },
+  { client_id: 'CL-002', name: '한빛식자재', manager: '이담당', phone: '010-0000-0002', address: '경기도 성남시', login_id: 'client_b', margin_adj: -0.02, active: 1, created_date: '2023-11-02', first_order_date: '2023-11-06' },
+  { client_id: 'CL-003', name: '그린푸드', manager: '박담당', phone: '010-0000-0003', address: '경기도 고양시', login_id: 'client_c', margin_adj: 0, active: 1, created_date: '2026-10-27', first_order_date: '2026-10-27' },
+]
+
 // API 40번 요약 카드 (화면설계서 SCR-04 예시 값). expiring_lots 는 api 에서 로트로 센다
 export const dashboardSummary = {
   yesterday_sales: 3482000,

@@ -1,5 +1,5 @@
 function SettingsPage() {
-  return <h1>설정 (SCR-10)</h1>
+  return <p className="notice">SCR-10 준비 중</p>
 }
 
 export default SettingsPage

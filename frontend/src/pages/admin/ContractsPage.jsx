@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react'
-import { addToAllContracts, changeContract, getCandidates, confirmContract, getClients, getContract, getContracts, updateDraftLines } from '../../api/admin'
+import { addToAllContracts, changeContract, getCandidates, getPriceHistory, confirmContract, getClients, getContract, getContracts, updateDraftLines } from '../../api/admin'
 import { useAuth } from '../../auth/AuthContext'
 import { fmt, keyOf, nameOf } from '../../utils/format'
 import './ContractsPage.css'
+import PriceHistoryChart from './PriceHistoryChart'
 
 const pct = (rate) => `${Math.round(rate * 1000) / 10}%`
 const won = (n) => (n == null ? '-' : `${fmt(n)}원`)
 const period = (c) => `${c.start_date.slice(5)}~${c.end_date.slice(5)}`
 
 // 계약 줄 표: 오늘(초안은 시작일) 적용되는 줄만 보여 준다. action 은 줄마다 끝 칸에 넣을 버튼 (3·4단계)
-function LineTable({ contract, action }) {
+function LineTable({ contract, action, onPick }) {
   const lines = contract.lines.filter((l) => l.current)
   return (
     <table className="table">
@@ -29,7 +30,11 @@ function LineTable({ contract, action }) {
       <tbody>
         {lines.map((l) => (
           <tr key={keyOf(l)}>
-            <td>{nameOf(l)}</td>
+            <td>
+              <button type="button" className="link-btn" onClick={() => onPick(l)}>
+                {nameOf(l)}
+              </button>
+            </td>
             <td className="num">{won(l.recent_price)}</td>
             <td className="num">{l.pred_price == null ? <span className="notice">P7 대체</span> : won(l.pred_price)}</td>
             <td className="num">{pct(l.buffer_rate)}</td>
@@ -137,6 +142,7 @@ function ContractsPage() {
   const [message, setMessage] = useState('')
   const [version, setVersion] = useState(0) // 처리 뒤 올려서 계약을 다시 받는다
   const [candidates, setCandidates] = useState(null) // 추가 후보 { contractId, list, reason }, null = 닫힘
+  const [history, setHistory] = useState(null) // 경락가 이력 { line, data }, null = 닫힘
 
   useEffect(() => {
     getClients().then((list) => {
@@ -180,6 +186,11 @@ function ContractsPage() {
   async function loadCandidates(contractId) {
     const list = await getCandidates(contractId)
     setCandidates((c) => ({ contractId, list, reason: c?.contractId === contractId ? c.reason : '' }))
+  }
+
+  // 품종 이름을 누르면 최근 30일 경락가 (42번)
+  function showHistory(l) {
+    getPriceHistory(l.item_code, l.kind_code).then((data) => setHistory({ line: l, data }))
   }
 
   function savePrice(l) {
@@ -364,6 +375,7 @@ function ContractsPage() {
             setEditing(null)
             setMessage('')
             setCandidates(null)
+            setHistory(null)
           }}>
           {clients.map((c) => (
             <option key={c.client_id} value={c.client_id}>
@@ -388,6 +400,7 @@ function ContractsPage() {
           {message}
         </p>
       )}
+      {history && <PriceHistoryChart line={history.line} data={history.data} onClose={() => setHistory(null)} />}
 
       <section className="contract-section">
         <h2>
@@ -395,7 +408,7 @@ function ContractsPage() {
         </h2>
         {current ? (
           <>
-            <LineTable contract={current} action={currentAction} />
+            <LineTable contract={current} action={currentAction} onPick={showHistory} />
             {candidates?.contractId === current.contract_id ? (
               <CandidatePanel
                 title="추가 후보 — 오늘 판매할 수 있는데 이 계약에서 판매 중이 아닌 품종"
@@ -434,7 +447,7 @@ function ContractsPage() {
         </h2>
         {next ? (
                    <>
-            <LineTable contract={next} action={next.status === '초안' ? draftAction : undefined} />
+            <LineTable contract={next} action={next.status === '초안' ? draftAction : undefined} onPick={showHistory} />
             {next.status === '초안' &&
               (candidates?.contractId === next.contract_id ? (
                 <CandidatePanel

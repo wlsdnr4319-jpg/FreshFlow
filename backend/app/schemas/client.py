@@ -69,6 +69,10 @@ class ClientRecord(BaseModel):
 
 
 class ClientListItem(ClientRecord):
+    manager: str
+    phone: str
+    address: str
+    order_count: int
     applied_margin: MarginResponse
     first_order_date: date | None
     record_days: int

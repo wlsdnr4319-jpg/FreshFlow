@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
-import { fmt, nameOf } from '../../utils/format'
+import { useAuth } from '../../auth/AuthContext'
+import { addDays, fmt, nameOf } from '../../utils/format'
 import { getLots, updateLotExpire, uploadLots } from '../../api/admin'
 
 function LotsTab() {
-  const [from, setFrom] = useState('2026-10-01')
-  const [to, setTo] = useState('2026-10-30')
+  const { account } = useAuth()
+  const [from, setFrom] = useState(() => addDays(account.base_date, -29)) // 기준 날짜 앞 30일
+  const [to, setTo] = useState(account.base_date)
   const [remaining, setRemaining] = useState(true)
   const [version, setVersion] = useState(0) // 고치거나 올린 뒤 1 올려서 목록을 다시 받는다
   const [lots, setLots] = useState(null)

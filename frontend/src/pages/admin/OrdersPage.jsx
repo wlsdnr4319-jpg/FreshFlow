@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react'
 import { cancelOrder, getOrder, getOrders, shipOrder } from '../../api/admin'
-import { fmt, nameOf, ORDER_BADGE } from '../../utils/format'
+import { useAuth } from '../../auth/AuthContext'
+import { addDays, fmt, nameOf, ORDER_BADGE } from '../../utils/format'
 import './OrdersPage.css'
 
 const STATUSES = ['접수', '출고', '취소', '전체']
 
 function OrdersPage() {
-  // shortcut: 기간 기본값은 기준 날짜(2026-10-30) 앞 30일로 고정. 기준 날짜 API(15번)를 붙이면 거기서 계산한다
-  const [from, setFrom] = useState('2026-10-01')
-  const [to, setTo] = useState('2026-10-30')
+  const { account } = useAuth()
+  const [from, setFrom] = useState(() => addDays(account.base_date, -29)) // 기준 날짜 앞 30일
+  const [to, setTo] = useState(account.base_date)
   const [clientId, setClientId] = useState('') // '' = 거래처 전체
   const [status, setStatus] = useState('접수')
   const [list, setList] = useState(null)
@@ -55,7 +56,7 @@ function OrdersPage() {
 
   if (!list) return <p>불러오는 중…</p>
 
-  // 거래처 고르기 목록은 받은 주문에서 뽑는다 (shortcut: 거래처 목록 API 9번 가짜가 생기면 그걸 쓴다)
+  // 거래처 고르기 목록은 받은 주문에서 뽑는다 (기간 안에 주문이 없는 거래처는 안 보여도 된다)
   const clients = [...new Map(list.map((o) => [o.client_id, o.client_name]))]
   const mine = list.filter((o) => !clientId || o.client_id === clientId)
   const countOf = (s) => (s === '전체' ? mine.length : mine.filter((o) => o.status === s).length)

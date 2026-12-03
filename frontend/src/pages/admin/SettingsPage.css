@@ -1,0 +1,12 @@
+.settings { display: flex; flex-direction: column; gap: var(--space-3); max-width: 960px; }
+.settings-card { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface); }
+.settings-card h2 { margin: 0; font-size: 16px; }
+.settings-card .notice { margin: 0; }
+.settings-card > .btn { align-self: flex-start; }
+.settings-date { margin: 0; font-size: var(--text-lg); font-weight: 800; }
+.settings-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.settings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(16em, 1fr)); gap: var(--space-3); }
+.settings-grid label { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-sm); font-weight: 600; }
+.settings-grid .notice { font-weight: 400; }
+.settings-input { display: inline-flex; align-items: center; gap: var(--space-1); }
+.settings-input .input { width: 7em; }

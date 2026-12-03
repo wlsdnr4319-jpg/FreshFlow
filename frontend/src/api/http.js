@@ -8,28 +8,36 @@ export const setAccessToken = (token) => {
 
 function send(path, { method = 'GET', body, csrf = false } = {}) {
   const headers = {}
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  const isForm = body instanceof FormData // 파일 올리기: Content-Type 은 브라우저가 경계값과 함께 정한다
+  if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json'
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`
   if (csrf) headers['X-CSRF-Protection'] = '1' // 로그인·갱신·로그아웃에 필요 (API 공통 규칙)
   return fetch(path, {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined || isForm ? body : JSON.stringify(body),
     credentials: 'include', // 리프레시 쿠키를 같이 보내고 받는다
   })
 }
 
-// 오류는 { detail: { code, message } } 모양 → Error 에 status·code 를 붙여 던진다
+// 오류는 { detail: { code, message, ... } } 모양 → detail 의 칸(code·errors·duplicates 등)과 status 를 Error 에 붙여 던진다
 async function parse(res) {
   if (res.status === 204) return null
   const data = await res.json().catch(() => null)
   if (!res.ok) {
-    const err = new Error(data?.detail?.message ?? `요청 실패 (${res.status})`)
-    err.status = res.status
-    err.code = data?.detail?.code
-    throw err
+    const detail = data?.detail && typeof data.detail === 'object' ? data.detail : {}
+    const message = detail.message ?? (typeof data?.detail === 'string' ? data.detail : `요청 실패 (${res.status})`)
+    throw Object.assign(new Error(message), detail, { status: res.status })
   }
   return data
+}
+
+// 쿼리 문자열: 빈 값('', null, undefined, false)은 뺀다
+export function qs(params) {
+  const q = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) if (v !== '' && v != null && v !== false) q.set(k, v)
+  const s = q.toString()
+  return s ? `?${s}` : ''
 }
 
 // API 44번. 쿠키로 새 액세스 토큰을 받는다 (쿠키도 새 것으로 바뀐다). 진행 중이면 그 요청을 같이 기다린다

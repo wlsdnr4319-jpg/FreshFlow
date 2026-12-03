@@ -23,8 +23,13 @@ function AuthProvider({ children }) {
     setAccount(null)
   }
 
+  // 기준 날짜를 바꾼 뒤 상단 칩 등이 새 날짜를 쓰도록 내 정보를 다시 받는다
+  async function reloadAccount() {
+    setAccount(await getMe())
+  }
+
   if (account === undefined) return null // shortcut: 확인하는 한순간은 빈 화면. 길어지면 '불러오는 중' 표시
-  return <AuthContext value={{ account, login, logout }}>{children}</AuthContext>
+  return <AuthContext value={{ account, login, logout, reloadAccount }}>{children}</AuthContext>
 }
 
 export default AuthProvider

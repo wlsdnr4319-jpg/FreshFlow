@@ -1,15 +1,19 @@
 :root {
-  /* 색 */
-  --color-primary: #2e7d32;
-  --color-primary-hover: #1b5e20;
-  --color-bg: #f6f8f6;
+  /* 색 (화면설계서 C-01) */
+  --color-primary: #1f6f43;
+  --color-primary-hover: #185a36;
+  --color-primary-soft: #e6f2ec; /* 고른 메뉴·고른 버튼 배경 */
+  --color-bg: #f4f5f2;
   --color-surface: #ffffff;
-  --color-border: #dfe5df;
-  --color-text: #1f2a1f;
-  --color-text-sub: #5f6b5f;
-  --color-danger: #d32f2f;
-  --color-up: #d32f2f;    /* 가격 상승 */
-  --color-down: #1565c0;  /* 가격 하락 */
+  --color-surface-sub: #f9fafb; /* 표 머리, 버튼 hover */
+  --color-border: #e5e7eb;
+  --color-border-strong: #d1d5db; /* 입력칸·버튼 테두리 */
+  --color-text: #111827;
+  --color-text-sub: #6b7280;
+  --color-danger: #dc2626;
+  --color-warning: #d97706;
+  --color-up: #dc2626;    /* 가격 상승 */
+  --color-down: #2563eb;  /* 가격 하락 */
   --color-on-primary: #ffffff;  /* primary 배경 위 글자 */
   /* 차트 분류 색 (순서 고정: 채소·나물·과일·버섯·서류). 색약 구분 검사 통과한 조합 */
   --chart-1: #257de0;
@@ -17,11 +21,15 @@
   --chart-3: #00b894;
   --chart-4: #f2a600;
   --chart-5: #ee7fac;
+  /* 차트 거래처 색 (분류 색과 안 겹치게, 밝기 차이가 커서 색약도 구분됨) */
+  --chart-6: #7a5af8;
+  --chart-7: #37474f;
 
-  /* 글꼴 */
-  --font-base: 'Noto Sans KR', system-ui, sans-serif;
+  /* 글꼴 (Pretendard 는 index.html 에서 CDN 으로 받는다. 못 받으면 맑은 고딕) */
+  --font-base: 'Pretendard Variable', Pretendard, 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif;
+  --text-xs: 12px;
   --text-sm: 13px;
-  --text-md: 15px;
+  --text-md: 14px;
   --text-lg: 20px;
 
   /* 간격·모양 */
@@ -31,4 +39,3 @@
   --space-4: 24px;
   --radius: 8px;
 }
-

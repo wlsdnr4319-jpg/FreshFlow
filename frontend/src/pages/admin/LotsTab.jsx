@@ -82,7 +82,7 @@ function LotsTab() {
       </form>
 
       {upload && (
-        <div role={upload.ok ? 'status' : 'alert'} className={upload.ok ? 'notice' : 'warn'}>
+        <div role={upload.ok ? 'status' : 'alert'} className={upload.ok ? 'banner banner-blue' : 'banner banner-red'}>
           <p>{upload.message}</p>
           {upload.errors.length > 0 && (
             <ul>
@@ -141,10 +141,10 @@ function LotsTab() {
                       value={editing.expire_date}
                       onChange={(e) => setEditing({ ...editing, expire_date: e.target.value })}
                     />
-                    <button type="button" className="btn btn-primary" disabled={!editing.expire_date} onClick={saveExpire}>
+                    <button type="button" className="btn btn-primary btn-sm" disabled={!editing.expire_date} onClick={saveExpire}>
                       저장
                     </button>
-                    <button type="button" className="btn" onClick={() => setEditing(null)}>
+                    <button type="button" className="btn btn-sm" onClick={() => setEditing(null)}>
                       취소
                     </button>
                   </span>
@@ -159,7 +159,7 @@ function LotsTab() {
                   </>
                 )}
               </td>
-              <td>{l.discarded_qty > 0 ? `${fmt(l.discarded_qty)}kg (${l.discarded_date})` : '-'}</td>
+              <td>{l.discarded_qty > 0 ? <><span className="badge badge-gray">{fmt(l.discarded_qty)}kg 폐기</span> {l.discarded_date}</> : '-'}</td>
             </tr>
           ))}
           {lots.length === 0 && (

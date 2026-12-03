@@ -8,12 +8,16 @@
 .alert-list li + li { border-top: 1px solid var(--color-border); }
 .alert-list a { display: block; padding: var(--space-2) var(--space-3); color: var(--color-text); text-decoration: none; }
 .alert-list a:hover { background: var(--color-bg); }
-.alert-label { display: inline-block; width: 8em; color: var(--color-danger); font-weight: 600; }
+.alert-list .badge { min-width: 7em; margin-right: var(--space-2); text-align: center; }
 
 .shortcuts { display: flex; gap: var(--space-2); }
 .shortcuts .btn { text-decoration: none; }
 
 .charts { display: grid; grid-template-columns: 2fr 1fr; gap: var(--space-3); margin-top: var(--space-4); align-items: start; }
-.chart-head { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
+.chart-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
 .chart-head h2 { margin-right: auto; }
 .charts details { margin-top: var(--space-2); font-size: var(--text-sm); }
+
+.chart-toggles { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-2); }
+.chart-toggles .btn[aria-pressed='false'] { opacity: 0.45; }
+.swatch { display: inline-block; width: 10px; height: 10px; margin-right: var(--space-1); border-radius: 50%; }

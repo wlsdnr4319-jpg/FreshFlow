@@ -1,7 +1,7 @@
 import re
 
 from fastapi import HTTPException
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, case, func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -33,16 +33,21 @@ def _mysql_error_number(error: SQLAlchemyError):
 
 def list_clients(db: Session, active: int | None = None) -> list[ClientListItem]:
     setting = _get_setting(db)
-    first_orders = (
-        select(CustomerOrder.client_id, func.min(CustomerOrder.order_date).label("first_order_date"))
+    order_history = (
+        select(
+            CustomerOrder.client_id,
+            func.min(CustomerOrder.order_date).label("first_order_date"),
+            func.count(case((CustomerOrder.status != "취소", CustomerOrder.order_id))).label("order_count"),
+        )
         .where(CustomerOrder.order_date <= setting.base_date)
         .group_by(CustomerOrder.client_id)
         .subquery()
     )
     stmt = (
-        select(Client, Account.login_id, first_orders.c.first_order_date)
+        select(Client, Account.login_id, order_history.c.first_order_date,
+               func.coalesce(order_history.c.order_count, 0))
         .outerjoin(Account, and_(Account.client_id == Client.client_id, Account.role == "user"))
-        .outerjoin(first_orders, first_orders.c.client_id == Client.client_id)
+        .outerjoin(order_history, order_history.c.client_id == Client.client_id)
         .order_by(Client.client_id)
     )
     if active is not None:
@@ -59,10 +64,11 @@ def list_clients(db: Session, active: int | None = None) -> list[ClientListItem]
         ClientListItem(
             **_client_record(client, login_id).model_dump(),
             applied_margin=setting.base_margin + client.margin_adj,
-            first_order_date=first_order,
+            manager=client.manager, phone=client.phone, address=client.address,
+            order_count=order_count, first_order_date=first_order,
             record_days=(setting.base_date - first_order).days if first_order is not None else 0,
         )
-        for client, login_id, first_order in rows
+        for client, login_id, first_order, order_count in rows
     ]
 
 

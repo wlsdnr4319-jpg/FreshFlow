@@ -45,7 +45,6 @@ function OrderPage() {
 
   return (
     <div>
-      <h1>주문하기</h1>
       <p>계약 기간 {contract.start_date} ~ {contract.end_date}</p>
 
       <div className="order-filters">

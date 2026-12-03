@@ -1,17 +1,18 @@
+import { useState } from 'react'
 import {
   Bar,
   BarChart,
   CartesianGrid,
   LabelList,
-  Legend,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
+  Line,
+  LineChart,
 } from 'recharts'
-import { CATEGORIES, fmt } from '../../utils/format'
+import { fmt } from '../../utils/format'
 
-const KINDS = CATEGORIES.slice(1) // '전체' 빼고 5개, 색은 이 순서대로 --chart-1~5
 const won = (v) => `${fmt(v)}원`
 // 축·막대 끝 숫자는 짧게: 1억 이상은 '1.8억', 그 아래는 '2,400만'
 const short = (v) => (v >= 1e8 ? `${(v / 1e8).toFixed(1)}억` : `${fmt(Math.round(v / 10000))}만`)
@@ -38,13 +39,26 @@ function niceTicks(max, count = 5) {
   return Array.from({ length: Math.ceil(max / step) + 1 }, (_, i) => i * step)
 }
 
-export function SalesChart({ sales }) {
+// series: [{ key, name, color }] — 분류별이면 분류 5개, 거래처별이면 거래처들
+export function SalesChart({ sales, series }) {
+  const [hidden, setHidden] = useState(() => new Set()) // 끈 선의 key
   const rows = pivot(sales)
-  const ticks = niceTicks(Math.max(0, ...rows.map((r) => KINDS.reduce((sum, k) => sum + (r[k] ?? 0), 0))))
+  const shown = series.filter((s) => !hidden.has(s.key))
+  const ticks = niceTicks(Math.max(0, ...rows.flatMap((r) => shown.map((s) => r[s.key] ?? 0))))
+
+  function toggle(key) {
+    setHidden((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
   return (
     <>
       <ResponsiveContainer width="100%" height={280}>
-        <BarChart data={rows} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
+        <LineChart data={rows} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--color-border)" />
           <XAxis
             dataKey="period"
@@ -62,27 +76,35 @@ export function SalesChart({ sales }) {
             axisLine={false}
             width={56}
           />
-          <Tooltip
-            formatter={won}
-            itemSorter={(item) => -KINDS.indexOf(item.dataKey)}
-            itemStyle={textStyle}
-            cursor={{ fill: 'var(--color-bg)' }}
-          />
-          <Legend itemSorter={null} formatter={(v) => <span style={textStyle}>{v}</span>} />
-          {KINDS.map((k, i) => (
-            <Bar
-              key={k}
-              dataKey={k}
-              stackId="sales"
-              fill={`var(--chart-${i + 1})`}
-              stroke="var(--color-surface)"
-              strokeWidth={1}
-              maxBarSize={24}
-              radius={i === KINDS.length - 1 ? [4, 4, 0, 0] : 0}
+          <Tooltip formatter={won} itemStyle={textStyle} />
+          {series.map((s) => (
+            <Line
+              key={s.key}
+              dataKey={s.key}
+              name={s.name}
+              stroke={s.color}
+              strokeWidth={2}
+              dot={false}
+              hide={hidden.has(s.key)}
             />
           ))}
-        </BarChart>
+        </LineChart>
       </ResponsiveContainer>
+
+      <div className="chart-toggles">
+        {series.map((s) => (
+          <button
+            key={s.key}
+            type="button"
+            className="btn"
+            aria-pressed={!hidden.has(s.key)}
+            onClick={() => toggle(s.key)}
+          >
+            <span className="swatch" style={{ background: s.color }} />
+            {s.name}
+          </button>
+        ))}
+      </div>
 
       <details>
         <summary>표로 보기</summary>
@@ -90,9 +112,9 @@ export function SalesChart({ sales }) {
           <thead>
             <tr>
               <th>기간</th>
-              {KINDS.map((k) => (
-                <th key={k} className="num">
-                  {k}
+              {series.map((s) => (
+                <th key={s.key} className="num">
+                  {s.name}
                 </th>
               ))}
             </tr>
@@ -101,9 +123,9 @@ export function SalesChart({ sales }) {
             {rows.map((r) => (
               <tr key={r.period}>
                 <td>{r.period}</td>
-                {KINDS.map((k) => (
-                  <td key={k} className="num">
-                    {fmt(r[k] ?? 0)}
+                {series.map((s) => (
+                  <td key={s.key} className="num">
+                    {fmt(r[s.key] ?? 0)}
                   </td>
                 ))}
               </tr>

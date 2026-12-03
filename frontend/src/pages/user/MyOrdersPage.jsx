@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { cancelOrder, getOrders } from '../../api/user'
 import './MyOrdersPage.css'
-import { fmt } from '../../utils/format'
+import { fmt, ORDER_BADGE } from '../../utils/format'
 
 const STATUSES = ['접수', '출고', '취소']
 
@@ -36,7 +36,6 @@ function MyOrdersPage() {
 
   return (
     <div>
-      <h1>내 주문 내역</h1>
 
       <div className="orders-filters">
         <label>
@@ -80,18 +79,18 @@ function MyOrdersPage() {
                 <td className="num">{o.line_count}</td>
                 <td className="num">{fmt(o.total_amount)}</td>
                 <td>
-                  {o.status}
-                  {o.shipped_date && ` (${o.shipped_date})`}
+                  <span className={`badge ${ORDER_BADGE[o.status]}`}>{o.status}</span>
+                  {o.shipped_date && <span className="notice"> {o.shipped_date}</span>}
                 </td>
                 <td className="orders-actions">
                   {/* shortcut: PDF는 백엔드 7번이 만든다. 로그인 연결 단계에서 켠다 */}
                   {o.status !== '취소' && (
-                    <button className="btn" type="button" disabled title="백엔드 연결 뒤 받을 수 있습니다">
+                    <button className="btn btn-sm" type="button" disabled title="백엔드 연결 뒤 받을 수 있습니다">
                       PDF
                     </button>
                   )}
                   {o.status === '접수' && (
-                    <button className="btn" type="button" onClick={() => handleCancel(o.order_id)}>
+                    <button className="btn btn-danger btn-sm" type="button" onClick={() => handleCancel(o.order_id)}>
                       취소
                     </button>
                   )}

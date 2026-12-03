@@ -50,9 +50,11 @@ class ContractAPITest(db_fixture.IsolatedContractMySQL, unittest.TestCase):
                 db.add(Product(item_code=f"T_{n:03}", kind_code="00", item_name=NAME, kind_name=NAME,
                                category="Test", unit="kg", shelf_days=7, market="Test", rank_code="01"))
             db.flush()
-            for key in ("T_003", "T_004"):
+            for key in ("T_002", "T_003", "T_004"):
                 db.add(AuctionPrice(item_code=key, kind_code="00", price_date=DAY, price=2000))
             db.add(PriceForecast(base_date=DAY, item_code="T_003", kind_code="00", pred_price=3000,
+                                 buffer_rate=Decimal(".10"), use_model=0, volatile=1, model_version="test"))
+            db.add(PriceForecast(base_date=DAY, item_code="T_002", kind_code="00", pred_price=3000,
                                  buffer_rate=Decimal(".10"), use_model=0, volatile=1, model_version="test"))
 
     def setUp(self):
@@ -187,7 +189,7 @@ class ContractAPITest(db_fixture.IsolatedContractMySQL, unittest.TestCase):
                      {"unit_price":2_147_483_648,"reason":"test"}):
             self.assertEqual(self.post(**data)[0],422)
         self.assertEqual(self.post(unit_price=2300,is_active=0,reason="conflict")[0],400)
-        self.assertEqual(self.post(item="T_002",unit_price=2300,reason="reactivation")[0],409)
+        self.assertEqual(self.change(item="T_002",unit_price=2300,reason="reactivation")["unit_price"],2300)
         self.assertEqual(self.post(is_active=1,reason="unsupported")[0],422)
         self.assert_http_error(self.http("POST", self.meta + "/changes", token=self.user_token,
             body={"item_code":"T_001","kind_code":"00","reason":"denied","unit_price":2300}),403,"FORBIDDEN")
@@ -226,8 +228,267 @@ class ContractAPITest(db_fixture.IsolatedContractMySQL, unittest.TestCase):
         from app.main import app
         spec = app.openapi()
         for path, method in ((USER,"get"), (ADMIN,"get"), (ADMIN+"/{contract_id}","get"),
-                             (ADMIN+"/{contract_id}/changes","post")):
+                             (ADMIN+"/{contract_id}/changes","post"), (ADMIN+"/{contract_id}/lines","patch"),
+                             (ADMIN+"/current/items","post"), (ADMIN+"/{contract_id}/candidates","get")):
             self.assertTrue(spec["paths"][path][method]["security"])
         request = spec["components"]["schemas"]["ContractChange"]
         self.assertIn("reason",request["required"])
         self.assertNotIn("unit_price",request["required"])
+
+    def enable_candidate_forecast(self):
+        with self.sessions.begin() as db:
+            db.add(PriceForecast(base_date=DAY, item_code="T_004", kind_code="00", pred_price=2000,
+                                 buffer_rate=Decimal("0"), use_model=1, volatile=0, model_version="test"))
+        self.addCleanup(self.remove_candidate_forecast)
+
+    def remove_candidate_forecast(self):
+        with self.sessions.begin() as db:
+            db.delete(db.get(PriceForecast, (DAY, "T_004", "00")))
+
+    def patch_lines(self, *lines, contract=None, token=None):
+        path = f"{ADMIN}/{contract or self.draft}/lines"
+        return self.http("PATCH", path, token=token or self.admin_token, body={"lines": [
+            {"kind_code": "00", **line} for line in lines
+        ]})
+
+    def bulk(self, item, token=None):
+        return self.http("POST", f"{ADMIN}/current/items", token=token or self.admin_token,
+                         body={"item_code": item, "kind_code": "00", "reason": "bulk"})
+
+    def seed_line(self, db, contract, item, day, *, active=1):
+        db.add(PriceContractLine(contract_id=contract, item_code=item, kind_code="00", valid_from=day,
+                                 recent_price=1800, pred_price=1900, buffer_rate=Decimal(".05"),
+                                 base_cost=1850, suggested_price=2400, unit_price=2300, volatile=0, is_active=active))
+
+    def seed_bulk_contract(self, prefix, *, active=1, state=None):
+        suffix = self.client[-6:]
+        client = prefix + suffix
+        contract = prefix + "CT" + suffix
+        with self.sessions.begin() as db:
+            db.add(Client(client_id=client, name=NAME, manager=NAME, phone="0", address=NAME,
+                          active=active, margin_adj=Decimal("-.03"), created_date=DAY))
+            db.flush()
+            db.add(PriceContract(contract_id=contract, client_id=client, start_date=DAY,
+                                 end_date=DAY+timedelta(days=1), status=CONFIRMED,
+                                 confirmed_by=self.admin, confirmed_at=datetime(2026,10,30)))
+            db.flush()
+            if state is not None:
+                self.seed_line(db, contract, "T_003", DAY+timedelta(days=int(state == "future")),
+                               active=int(state != "stopped"))
+        self.addCleanup(self.remove_bulk_contract, client, contract)
+        return contract
+
+    def remove_bulk_contract(self, client, contract):
+        with self.sessions.begin() as db:
+            for line in db.scalars(select(PriceContractLine).where(PriceContractLine.contract_id == contract)):
+                db.delete(line)
+            db.flush()
+            db.delete(db.get(PriceContract, contract))
+            db.flush()
+            db.delete(db.get(Client, client))
+
+    def test_resume_uses_current_recommendation_and_same_day_row(self):
+        first = self.change(item="T_002", reason="resume")
+        self.assertEqual((first["recent_price"], first["pred_price"], first["suggested_price"],
+                          first["unit_price"], first["is_active"], first["changed_by"]),
+                         (2000, None, 2690, 2690, 1, self.admin))
+        self.change(item="T_002", reason="stop today", is_active=0)
+        resumed = self.change(item="T_002", reason="resume today", unit_price=2800)
+        self.assertEqual((resumed["suggested_price"], resumed["unit_price"], resumed["is_active"]), (2690, 2800, 1))
+        records = [line for line in self.read(self.meta)["lines"] if line["item_code"] == "T_002"]
+        self.assertEqual([(r["valid_from"],r["unit_price"],r["is_active"]) for r in records],
+                         [("2026-10-28",2000,1), ("2026-10-29",2000,0), (str(DAY),2800,1)])
+        with self.sessions() as db:
+            order = db.get(OrderLine, (self.order, 1))
+            self.assertEqual((order.unit_price, order.amount), (2200, 4400))
+
+    def test_draft_patch_and_candidates(self):
+        self.enable_candidate_forecast()
+        with self.sessions.begin() as db:
+            self.seed_line(db, self.future, "T_002", DAY+timedelta(days=2))
+        path = f"{ADMIN}/{self.future}"
+        candidates = self.read(path + "/candidates")
+        self.assertNotIn("T_002", {row["item_code"] for row in candidates})
+        self.assertFalse(next(row for row in candidates if row["item_code"] == "T_003")["stopped"])
+        changes = ({"item_code":"T_001","unit_price":2401}, {"item_code":"T_002","remove":True},
+                   {"item_code":"T_003","add":True})
+        status, _, raw = self.patch_lines(*changes, contract=self.future)
+        self.assertEqual(status,200)
+        self.assertEqual([(row["item_code"],row["valid_from"],row["unit_price"]) for row in json.loads(raw)],
+                         [("T_001","2026-11-01",2401), ("T_003","2026-11-01",2690)])
+        before = self.read(path)
+        self.assertEqual([r["item_code"] for r in before["lines"]], ["T_001","T_003"])
+        self.assert_http_error(self.patch_lines({"item_code":"T_001","unit_price":2500},
+                               {"item_code":"T_003","add":True},contract=self.future),400,"DUPLICATE_ITEM")
+        self.assertEqual(self.read(path),before)
+        self.assert_http_error(self.patch_lines({"item_code":"T_005","add":True},contract=self.future),
+                               400,"NOT_IN_CONTRACT")
+        self.assert_http_error(self.patch_lines(*changes,contract=self.contract),409,"CONTRACT_STATE")
+        self.assert_http_error(self.patch_lines(*changes,token=self.user_token),403,"FORBIDDEN")
+
+    def test_confirmed_candidates_to_single_and_bulk(self):
+        self.enable_candidate_forecast()
+        with self.sessions.begin() as db:
+            self.seed_line(db, self.contract, "T_004", DAY+timedelta(days=1))
+            lot_id = "T_" + uuid4().hex[:12]
+            db.add(InventoryLot(lot_id=lot_id, item_code="T_005", kind_code="00", auction_date=DAY,
+                                expire_date=DAY, in_qty=1, in_price=100, current_qty=1, total_amount=100))
+        self.addCleanup(self.remove_lot, lot_id)
+        candidates = self.read(self.meta + "/candidates")
+        self.assertEqual({row["item_code"]:row["stopped"] for row in candidates}, {"T_002":True,"T_003":False})
+        self.assert_http_error(self.post(item="T_004",reason="future"),409,"CONTRACT_STATE")
+        self.assertTrue(self.change(item="T_002",reason="candidate")["is_active"])
+        status, _, raw = self.bulk("T_003")
+        self.assertEqual(status,201)
+        self.assertIn({"contract_id":self.contract,"unit_price":2690,"resumed":False}, json.loads(raw)["added"])
+        self.assertEqual(self.read(self.meta + "/candidates"), [])
+        self.assert_http_error(self.bulk("T_005"),400,"NOT_IN_CONTRACT")
+        self.assert_http_error(self.http("GET",self.meta+"/candidates",token=self.user_token),403,"FORBIDDEN")
+        with self.sessions.begin() as db:
+            db.get(Setting,1).base_date = DAY+timedelta(days=2)
+        self.assert_http_error(self.http("GET",self.meta+"/candidates",token=self.admin_token),409,"CONTRACT_STATE")
+
+    def test_bulk_add_resume_skip_and_rollback(self):
+        stopped = self.seed_bulk_contract("T_S",state="stopped")
+        selling = self.seed_bulk_contract("T_X",state="selling")
+        inactive = self.seed_bulk_contract("T_I",active=0)
+        status, _, raw = self.bulk("T_003")
+        self.assertEqual(status,201)
+        result = json.loads(raw)
+        added = {r["contract_id"]:r for r in result["added"]}
+        self.assertEqual((added[self.contract]["resumed"],added[stopped]["resumed"]), (False, True))
+        self.assertEqual((added[self.contract]["unit_price"],added[stopped]["unit_price"]), (2690,2560))
+        self.assertIn(selling, {r["contract_id"] for r in result["skipped"] if r["reason"]})
+        self.assertNotIn(inactive,added)
+        self.assertNotIn(self.future,added)
+        self.assert_http_error(self.bulk("T_005"),400,"NOT_IN_CONTRACT")
+        self.assert_http_error(self.bulk("T_004"),503,"CONTRACT_RECOMMENDATION_UNAVAILABLE")
+        self.assert_http_error(self.bulk("T_003",token=self.user_token),403,"FORBIDDEN")
+        early = self.seed_bulk_contract("T_B")
+        future = self.seed_bulk_contract("T_Z",state="future")
+        from app.services import price_contract_service as contract_service
+
+        original = contract_service._add_or_resume
+
+        def flush_first(db, *args, **kwargs):
+            line = original(db, *args, **kwargs)
+            db.flush()
+            return line
+
+        with patch.object(contract_service, "_add_or_resume", side_effect=flush_first) as flushed:
+            self.assert_http_error(self.bulk("T_003"),409,"CONTRACT_STATE")
+            self.assertGreaterEqual(flushed.call_count, 1)
+        self.assertEqual(self.read(f"{ADMIN}/{early}")["lines"],[])
+        self.assertEqual([r["valid_from"] for r in self.read(f"{ADMIN}/{future}")["lines"]],["2026-10-31"])
+
+    def remove_lot(self, lot_id):
+        with self.sessions.begin() as db:
+            db.delete(db.get(InventoryLot, lot_id))
+
+    def test_candidate_and_draft_forecast_failure(self):
+        path=f"{ADMIN}/{self.future}"
+        before=self.read(path)
+        self.assert_http_error(self.http("GET",path+"/candidates",token=self.admin_token),
+                               503,"CONTRACT_RECOMMENDATION_UNAVAILABLE")
+        self.assert_http_error(self.patch_lines({"item_code":"T_001","unit_price":2300},
+                               {"item_code":"T_004","add":True},contract=self.future),
+                               503,"CONTRACT_RECOMMENDATION_UNAVAILABLE")
+        self.assertEqual(self.read(path),before)
+
+
+    def confirm(self, contract=None, *, token=None):
+        return self.http("POST", f"{ADMIN}/{contract or self.future}/confirm",
+                         token=self.admin_token if token is None else token)
+
+    def test_confirm_preserves_prices_and_reuses_detail(self):
+        from datetime import timezone
+
+        path = f"{ADMIN}/{self.future}"
+        before = self.read(path)
+        started = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
+        status, _, raw = self.confirm()
+        self.assertEqual(status, 200)
+        result = json.loads(raw)
+        self.assertEqual(result, self.read(path))
+        timestamp = datetime.fromisoformat(result["confirmed_at"])
+        self.assertLessEqual(started, timestamp)
+        self.assertLessEqual(timestamp, datetime.now(timezone.utc).replace(tzinfo=None))
+        self.assertEqual((result["status"],result["confirmed_by"]), (CONFIRMED,self.admin))
+        immutable = {"status", "confirmed_by", "confirmed_at", "lines"}
+        self.assertEqual({k:v for k,v in result.items() if k not in immutable},
+                         {k:v for k,v in before.items() if k not in immutable})
+        self.assertEqual([{k:v for k,v in row.items() if k != "current"} for row in result["lines"]],
+                         [{k:v for k,v in row.items() if k != "current"} for row in before["lines"]])
+        with self.sessions.begin() as db:
+            header = db.get(PriceContract, self.future)
+            self.assertEqual((header.status,header.confirmed_by,header.confirmed_at), (CONFIRMED,self.admin,timestamp))
+            db.get(Client,self.client).active = 0
+        self.assertEqual(json.loads(self.confirm()[2]), result)
+        self.assert_http_error(self.patch_lines({"item_code":"T_001","unit_price":2500},contract=self.future),
+                               409,"CONTRACT_STATE")
+        with self.sessions.begin() as db:
+            db.get(Setting,1).base_date = DAY+timedelta(days=2)
+        self.assertEqual(self.change(path=path,unit_price=2500,reason="after confirmation")["unit_price"],2500)
+
+    def test_confirm_rejects_empty_inactive_unknown_and_unauthorized(self):
+        path = f"{ADMIN}/{self.future}/confirm"
+        self.assert_http_error(self.http("POST",path),401,"UNAUTHORIZED")
+        self.assert_http_error(self.confirm(token=self.user_token),403,"FORBIDDEN")
+        self.assert_http_error(self.confirm("missing"),404,"NOT_FOUND")
+        self.assert_http_error(self.confirm(self.draft),400,"BAD_REQUEST")
+        with self.sessions.begin() as db:
+            db.get(Client,self.client).active = 0
+        self.assert_http_error(self.confirm(),400,"BAD_REQUEST")
+        with self.sessions() as db:
+            for key in (self.draft,self.future):
+                header = db.get(PriceContract,key)
+                self.assertEqual((header.status,header.confirmed_by,header.confirmed_at),(DRAFT,None,None))
+
+    def test_confirm_rejects_overlapping_period_at_endpoint(self):
+        with self.sessions.begin() as db:
+            header = db.get(PriceContract,self.future)
+            header.start_date = DAY+timedelta(days=1)
+        self.assert_http_error(self.confirm(),409,"CONTRACT_OVERLAP")
+        self.assertEqual(self.read(f"{ADMIN}/{self.future}")["status"],DRAFT)
+
+    def test_concurrent_confirm_preserves_first_administrator(self):
+        from app.services.price_contract_service import confirm_contract
+
+        second_admin = "T_Z" + self.admin[-6:]
+        with self.sessions.begin() as db:
+            db.add(Account(account_id=second_admin,login_id=second_admin.lower(),password_hash=self.digest,
+                           name=NAME,role="admin"))
+        barrier = Barrier(2, timeout=10)
+
+        def confirm(admin):
+            with self.test_engine.connect() as conn:
+                connection_id = conn.exec_driver_sql("SELECT CONNECTION_ID()").scalar_one()
+                conn.rollback()
+                barrier.wait()
+                detail = confirm_contract(sessionmaker(conn,autoflush=False),self.future,admin)
+                return connection_id, detail.confirmed_by, detail.confirmed_at
+
+        with ThreadPoolExecutor(2) as pool:
+            first, second = pool.map(confirm,(self.admin,second_admin))
+        self.assertNotEqual(first[0],second[0])
+        self.assertEqual(first[1:],second[1:])
+        self.assertIn(first[1],(self.admin,second_admin))
+        self.assertIsNotNone(first[2])
+        with self.sessions() as db:
+            header = db.get(PriceContract,self.future)
+            self.assertEqual((header.confirmed_by,header.confirmed_at),first[1:])
+
+    def test_confirmation_rolls_back_after_flush(self):
+        from sqlalchemy.exc import SQLAlchemyError
+        from app.services import price_contract_service as service
+
+        before = self.read(f"{ADMIN}/{self.future}")
+
+        def fail(db, contract_id):
+            self.assertEqual(db.scalar(select(PriceContract.status).where(
+                PriceContract.contract_id == contract_id)),CONFIRMED)
+            raise SQLAlchemyError("isolated confirmation failure")
+
+        with patch.object(service,"get_contract_detail",side_effect=fail):
+            self.assert_http_error(self.confirm(),500,"CONTRACT_WRITE_FAILED")
+        self.assertEqual(self.read(f"{ADMIN}/{self.future}"),before)

@@ -1,5 +1,6 @@
+from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import TYPE_CHECKING
 
@@ -9,7 +10,21 @@ from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.models import AuctionPrice, Client, InventoryLot, PriceContract, PriceContractLine, Product, Setting
-from app.schemas.price_contract import ContractChange, ContractDetail, ContractHeader, ContractItem, ContractLine, ContractStatus, UserContract
+from app.schemas.price_contract import (
+    AddedContractItem,
+    BulkContractItem,
+    BulkContractResult,
+    ContractCandidate,
+    ContractChange,
+    ContractDetail,
+    ContractHeader,
+    ContractItem,
+    ContractLine,
+    ContractStatus,
+    DraftChanges,
+    SkippedContractItem,
+    UserContract,
+)
 from app.services.price_service import price_averages
 
 if TYPE_CHECKING:
@@ -317,71 +332,277 @@ def get_contract_detail(db: Session, contract_id: str) -> ContractDetail:
         lines=[_line_response(line, product, current=line in current_keys) for line, product in rows],
     )
 
+def _recommendation_http_error(error: RecommendationError) -> HTTPException:
+    if error.code in {"INVENTORY_TABLE_UNAVAILABLE", "FORECAST_TABLE_UNAVAILABLE", "FORECAST_NOT_FOUND"}:
+        return _contract_error(503, "CONTRACT_RECOMMENDATION_UNAVAILABLE", "계약 추천가를 생성할 수 없습니다")
+    return _contract_error(500, "CONTRACT_WRITE_FAILED", "계약 변경을 저장하지 못했습니다")
 
-def _new_item_recommendation(db: Session, setting: Setting, client: Client, key: tuple[str, str]) -> PriceCalculation:
-    if key not in sellable_product_keys(db, setting.base_date):
-        raise _contract_error(400, "NOT_IN_CONTRACT", "판매 가능한 품종이 아닙니다")
+
+@contextmanager
+def _contract_write(sessions: sessionmaker):
+    try:
+        with sessions.begin() as db:
+            yield db
+    except RecommendationError as error:
+        raise _recommendation_http_error(error) from None
+    except SQLAlchemyError:
+        raise _contract_error(500, "CONTRACT_WRITE_FAILED", "계약 변경을 저장하지 못했습니다") from None
+
+
+def _in_contract_period(contract: PriceContract, today: date) -> bool:
+    return contract.start_date <= today <= contract.end_date
+
+
+def _require_current_contract(contract: PriceContract, today: date) -> None:
+    if contract.status != "확정" or not _in_contract_period(contract, today):
+        raise _contract_error(409, "CONTRACT_STATE", "계약 기간 내 확정 계약만 변경할 수 있습니다")
+
+
+def _item_state(rows, key: tuple[str, str], today: date) -> tuple[str, PriceContractLine | None]:
+    latest = _latest_by_product(rows, today).get(key)
+    if latest is not None:
+        line, _ = latest
+        return ("selling" if line.is_active else "stopped"), line
+    if any((line.item_code, line.kind_code) == key for line, _ in rows):
+        return "future", None
+    return "absent", None
+
+
+def _unavailable_item() -> HTTPException:
+    return _contract_error(400, "NOT_IN_CONTRACT", "추천가를 계산할 수 있는 판매 가능 품종이 아닙니다")
+
+
+def _eligible_products(db: Session, setting: Setting) -> set[tuple[str, str]]:
+    return set(sellable_product_keys(db, setting.base_date))
+
+
+def _new_item_recommendation(
+    db: Session, setting: Setting, client: Client, key: tuple[str, str], eligible: set[tuple[str, str]],
+) -> PriceCalculation:
+    if key not in eligible:
+        raise _unavailable_item()
     try:
         return recommend_product(db, setting, client, *key).price
-    except RecommendationError as exc:
-        if exc.code == "AUCTION_PRICE_NOT_FOUND":
-            raise _contract_error(400, "NOT_IN_CONTRACT", "추천가를 계산할 경락가가 없습니다") from None
+    except RecommendationError as error:
+        if error.code == "AUCTION_PRICE_NOT_FOUND":
+            raise _unavailable_item() from None
         raise
+
+
+def _write_line(
+    db: Session, contract: PriceContract, key: tuple[str, str], valid_from: date,
+    basis: PriceCalculation | PriceContractLine, *, previous: PriceContractLine | None = None,
+    unit_price: int, is_active: int = 1, reason: str | None = None, admin_id: str,
+) -> PriceContractLine:
+    line = previous
+    if line is None or line.valid_from != valid_from:
+        line = PriceContractLine(contract_id=contract.contract_id, item_code=key[0],
+                                 kind_code=key[1], valid_from=valid_from)
+        db.add(line)
+    line.recent_price = basis.recent_price
+    line.pred_price = basis.pred_price
+    line.buffer_rate = basis.buffer_rate
+    line.base_cost = basis.base_cost
+    line.suggested_price = basis.suggested_price
+    line.volatile = basis.volatile
+    line.unit_price = unit_price
+    line.is_active = is_active
+    line.reason = reason
+    line.changed_by = admin_id
+    line.changed_at = func.now()
+    return line
+
+
+def _add_or_resume(
+    db: Session, contract: PriceContract, setting: Setting, key: tuple[str, str],
+    previous: PriceContractLine | None, eligible: set[tuple[str, str]], *,
+    unit_price: int | None, reason: str, admin_id: str,
+) -> PriceContractLine:
+    price = _new_item_recommendation(db, setting, db.get(Client, contract.client_id), key, eligible)
+    return _write_line(db, contract, key, setting.base_date, price, previous=previous,
+                       unit_price=price.unit_price if unit_price is None else unit_price,
+                       reason=reason, admin_id=admin_id)
+
+
+def _future_item_error() -> HTTPException:
+    return _contract_error(409, "CONTRACT_STATE", "미래 적용 줄이 있는 품종은 추가할 수 없습니다")
 
 
 def change_contract(
     sessions: sessionmaker, contract_id: str, request: ContractChange, admin_id: str,
 ) -> ContractLine:
-    try:
-        with sessions.begin() as db:
-            setting = _contract_setting(db, lock=True)
-            contract = _contract(db, contract_id, lock=True)
-            today = setting.base_date
-            if contract.status != "확정" or not contract.start_date <= today <= contract.end_date:
-                raise _contract_error(409, "CONTRACT_STATE", "계약 기간 내 확정 계약만 변경할 수 있습니다")
-            key = request.item_code, request.kind_code
-            product = db.get(Product, key)
-            if product is None:
-                raise _contract_error(404, "NOT_FOUND", "품종을 찾을 수 없습니다")
-            stop = request.is_active == 0
-            if stop and request.unit_price is not None:
-                raise _contract_error(400, "BAD_REQUEST", "판매 중단과 가격 변경을 함께 요청할 수 없습니다")
-            rows = _contract_lines(db, contract_id)
-            previous = _latest_by_product(rows, today).get(key)
+    with _contract_write(sessions) as db:
+        setting = _contract_setting(db, lock=True)
+        contract = _contract(db, contract_id, lock=True)
+        today = setting.base_date
+        _require_current_contract(contract, today)
+        stop = request.is_active == 0
+        if stop and request.unit_price is not None:
+            raise _contract_error(400, "BAD_REQUEST", "판매 중단과 가격 변경을 함께 요청할 수 없습니다")
+        product = db.get(Product, (request.item_code, request.kind_code))
+        if product is None:
+            raise _unavailable_item()
+        key = product.item_code, product.kind_code
+        state, previous = _item_state(_contract_lines(db, contract_id), key, today)
+        if state == "future":
+            raise _future_item_error()
+        if stop or state == "selling":
             if previous is None:
-                if stop:
-                    raise _contract_error(400, "NOT_IN_CONTRACT", "계약에 포함된 품종만 판매를 중단할 수 있습니다")
-                if any((line.item_code, line.kind_code) == key for line, _ in rows):
-                    raise _contract_error(409, "CONTRACT_STATE", "미래 적용 줄이 있는 품종은 추가할 수 없습니다")
-                basis = _new_item_recommendation(db, setting, db.get(Client, contract.client_id), key)
-                unit_price = request.unit_price if request.unit_price is not None else basis.unit_price
+                raise _contract_error(400, "NOT_IN_CONTRACT", "계약에 포함된 품종만 판매를 중단할 수 있습니다")
+            unit_price = previous.unit_price if stop else request.unit_price
+            if unit_price is None:
+                raise _contract_error(400, "BAD_REQUEST", "가격 변경에는 계약가가 필요합니다")
+            line = _write_line(db, contract, key, today, previous, previous=previous, unit_price=unit_price,
+                               is_active=int(not stop), reason=request.reason, admin_id=admin_id)
+        else:
+            line = _add_or_resume(db, contract, setting, key, previous, _eligible_products(db, setting),
+                                  unit_price=request.unit_price, reason=request.reason, admin_id=admin_id)
+        db.flush()
+        return _line_response(line, product, current=True)
+
+
+def patch_draft_lines(
+    sessions: sessionmaker, contract_id: str, request: DraftChanges, admin_id: str,
+) -> list[ContractLine]:
+    with _contract_write(sessions) as db:
+        setting = _contract_setting(db, lock=True)
+        contract = _contract(db, contract_id, lock=True)
+        if contract.status != "초안":
+            raise _contract_error(409, "CONTRACT_STATE", "초안 계약만 수정할 수 있습니다")
+        by_key: dict[tuple[str, str], list[PriceContractLine]] = {}
+        for line, _ in _contract_lines(db, contract_id):
+            by_key.setdefault((line.item_code, line.kind_code), []).append(line)
+        eligible = None
+        seen = set()
+        changed = []
+        for change in request.lines:
+            if change.remove and (change.add or change.unit_price is not None):
+                raise _contract_error(400, "BAD_REQUEST", "삭제와 추가 또는 가격 변경을 함께 요청할 수 없습니다")
+            product = db.get(Product, (change.item_code, change.kind_code))
+            if product is None:
+                raise _unavailable_item()
+            key = product.item_code, product.kind_code
+            previous = by_key.get(key)
+            if key in seen or (change.add and previous):
+                raise _contract_error(400, "DUPLICATE_ITEM", "품종이 중복되었습니다")
+            seen.add(key)
+            if change.add:
+                if eligible is None:
+                    eligible = _eligible_products(db, setting)
+                price = _new_item_recommendation(db, setting, db.get(Client, contract.client_id), key, eligible)
+                line = _write_line(db, contract, key, contract.start_date, price, admin_id=admin_id,
+                                   unit_price=price.unit_price if change.unit_price is None else change.unit_price)
+            elif not previous:
+                raise _contract_error(400, "NOT_IN_CONTRACT", "초안에 포함되지 않은 품종입니다")
+            elif change.remove:
+                for line in previous:
+                    db.delete(line)
+                continue
             else:
-                basis, _ = previous
-                if not basis.is_active and not stop:
-                    raise _contract_error(409, "CONTRACT_STATE", "판매 중단 품종은 가격을 변경하거나 재추가할 수 없습니다")
-                if not stop and request.unit_price is None:
+                if change.unit_price is None:
                     raise _contract_error(400, "BAD_REQUEST", "가격 변경에는 계약가가 필요합니다")
-                unit_price = basis.unit_price if stop else request.unit_price
-            if previous is not None and basis.valid_from == today:
-                line = basis
-            else:
-                line = PriceContractLine(
-                    contract_id=contract_id, item_code=key[0], kind_code=key[1], valid_from=today,
-                    recent_price=basis.recent_price, pred_price=basis.pred_price, buffer_rate=basis.buffer_rate,
-                    base_cost=basis.base_cost, suggested_price=basis.suggested_price, volatile=basis.volatile,
-                )
-                db.add(line)
-            line.unit_price = unit_price
-            line.is_active = int(not stop)
-            line.reason = request.reason
-            line.changed_by = admin_id
-            line.changed_at = func.now()
-            db.flush()
-            result = _line_response(line, product, current=True)
+                line = previous[-1]
+                line.unit_price = change.unit_price
+                line.changed_by = admin_id
+                line.changed_at = func.now()
+            changed.append((line, product))
+        db.flush()
+        as_of = max(setting.base_date, contract.start_date)
+        latest = _latest_by_product(_contract_lines(db, contract_id), as_of) if as_of <= contract.end_date else {}
+        return [_line_response(line, product, current=latest.get((line.item_code, line.kind_code), (None,))[0] is line)
+                for line, product in changed]
+
+
+def add_current_items(sessions: sessionmaker, request: BulkContractItem, admin_id: str) -> BulkContractResult:
+    with _contract_write(sessions) as db:
+        setting = _contract_setting(db, lock=True)
+        today = setting.base_date
+        contracts = db.scalars(
+            select(PriceContract).join(Client, Client.client_id == PriceContract.client_id).where(
+                Client.active == 1, PriceContract.status == "확정",
+                PriceContract.start_date <= today, PriceContract.end_date >= today,
+            ).order_by(PriceContract.contract_id).with_for_update()
+        ).all()
+        product = db.get(Product, (request.item_code, request.kind_code))
+        if product is None:
+            raise _unavailable_item()
+        key = product.item_code, product.kind_code
+        eligible = _eligible_products(db, setting)
+        if key not in eligible or price_averages(db, *key, today)[0] is None:
+            raise _unavailable_item()
+        result = BulkContractResult(added=[], skipped=[])
+        for contract in contracts:
+            state, previous = _item_state(_contract_lines(db, contract.contract_id), key, today)
+            if state == "selling":
+                result.skipped.append(SkippedContractItem(contract_id=contract.contract_id, reason="이미 판매 중"))
+                continue
+            if state == "future":
+                raise _future_item_error()
+            line = _add_or_resume(db, contract, setting, key, previous, eligible,
+                                  unit_price=None, reason=request.reason, admin_id=admin_id)
+            result.added.append(AddedContractItem(contract_id=contract.contract_id, unit_price=line.unit_price,
+                                                  resumed=state == "stopped"))
         return result
-    except RecommendationError as exc:
-        if exc.code in {"INVENTORY_TABLE_UNAVAILABLE", "FORECAST_TABLE_UNAVAILABLE", "FORECAST_NOT_FOUND"}:
-            raise _contract_error(503, "CONTRACT_RECOMMENDATION_UNAVAILABLE", "계약 추천가를 생성할 수 없습니다") from None
-        raise _contract_error(500, "CONTRACT_WRITE_FAILED", "계약 변경을 저장하지 못했습니다") from None
-    except SQLAlchemyError:
-        raise _contract_error(500, "CONTRACT_WRITE_FAILED", "계약 변경을 저장하지 못했습니다") from None
+
+
+def list_candidates(db: Session, contract_id: str) -> list[ContractCandidate]:
+    contract = _contract(db, contract_id)
+    setting = _contract_setting(db)
+    today = setting.base_date
+    draft = contract.status == "초안"
+    if not draft:
+        _require_current_contract(contract, today)
+    rows = _contract_lines(db, contract_id)
+    included = {(line.item_code, line.kind_code) for line, _ in rows}
+    client = db.get(Client, contract.client_id)
+    candidates = []
+    try:
+        for key in sellable_product_keys(db, today):
+            if draft and key in included:
+                continue
+            state, _ = _item_state(rows, key, today)
+            if state in {"selling", "future"}:
+                continue
+            try:
+                price = recommend_product(db, setting, client, *key).price
+            except RecommendationError as error:
+                if error.code == "AUCTION_PRICE_NOT_FOUND":
+                    continue
+                raise
+            product = db.get(Product, key)
+            candidates.append(ContractCandidate(
+                item_code=key[0], kind_code=key[1], item_name=product.item_name, kind_name=product.kind_name,
+                recent_price=price.recent_price, pred_price=price.pred_price, buffer_rate=price.buffer_rate,
+                suggested_price=price.suggested_price, volatile=price.volatile, stopped=state == "stopped",
+            ))
+    except RecommendationError as error:
+        raise _recommendation_http_error(error) from None
+    return candidates
+
+
+def confirm_contract(sessions: sessionmaker, contract_id: str, admin_id: str) -> ContractDetail:
+    with _contract_write(sessions) as db:
+        _contract_setting(db, lock=True)
+        contract = _contract(db, contract_id, lock=True)
+        if contract.status == "확정":
+            return get_contract_detail(db, contract_id)
+
+        client = db.get(Client, contract.client_id, with_for_update=True)
+        if not client.active:
+            raise _contract_error(400, "BAD_REQUEST", "사용 중지 거래처의 계약은 확정할 수 없습니다")
+        if not db.scalar(select(exists().where(PriceContractLine.contract_id == contract.contract_id))):
+            raise _contract_error(400, "BAD_REQUEST", "계약 줄이 없는 초안은 확정할 수 없습니다")
+        overlaps = db.scalar(select(exists().where(
+            PriceContract.client_id == contract.client_id,
+            PriceContract.contract_id != contract.contract_id,
+            PriceContract.start_date <= contract.end_date,
+            PriceContract.end_date >= contract.start_date,
+        )))
+        if overlaps:
+            raise _contract_error(409, "CONTRACT_OVERLAP", "같은 거래처의 계약 기간이 겹칩니다")
+
+        contract.status = "확정"
+        contract.confirmed_by = admin_id
+        contract.confirmed_at = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
+        db.flush()
+        return get_contract_detail(db, contract_id)

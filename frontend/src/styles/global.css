@@ -76,6 +76,7 @@ button { cursor: pointer; }
 .badge-red { background: #fee2e2; color: #b91c1c; }
 .badge-pink { background: #fce7f3; color: #be185d; }
 .badge-gray { background: #e5e7eb; color: #374151; }
+* + .badge { margin-left: var(--space-1); } /* 배지가 다른 요소 뒤에 오면 살짝 띄운다 */
 
 /* 안내 띠: 계산식(파랑)·주의(주황)·예측 불가 같은 경고(빨강) */
 .banner { padding: 8px 12px; border: 1px solid; border-radius: var(--radius); font-size: var(--text-sm); line-height: 1.5; }

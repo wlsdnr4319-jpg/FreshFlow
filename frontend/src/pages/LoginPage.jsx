@@ -10,11 +10,13 @@ function LoginPage() {
   // 로그인 성공하면 account가 생겨서 여기서 자동으로 홈으로 간다
   if (account) return <Navigate to={homePath(account.role)} replace />
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
-    if (!login(form.get('login_id').trim(), form.get('password'))) {
-      setError('아이디 또는 비밀번호가 맞지 않습니다')
+    try {
+      await login(form.get('login_id').trim(), form.get('password'))
+    } catch (err) {
+      setError(err.status === 401 ? '아이디 또는 비밀번호가 맞지 않습니다' : err.message)
     }
   }
 

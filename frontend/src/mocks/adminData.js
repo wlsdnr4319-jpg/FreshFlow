@@ -120,3 +120,26 @@ export const priceForecast = [
   { item_code: '151', kind_code: '00', today_price: 3000, pred_price: 3100, use_model: 1, volatile: 0 },
   { item_code: '152', kind_code: '01', today_price: 1800, pred_price: 1860, use_model: 1, volatile: 0 },
 ]
+
+// API 16·17 계약 (가짜). 지금 기간(10-19~11-01) 확정, 다음 기간(11-02~11-15) 초안 (시작 3일 전에 자동 생성)
+// 그린푸드는 등록일(10-27)부터 지금 기간 끝까지 계약
+export const contracts = [
+  { contract_id: 'CT-20261019-CL001', client_id: 'CL-001', start_date: '2026-10-19', end_date: '2026-11-01', status: '확정', confirmed_by: 'AD-001', confirmed_at: '2026-10-16 09:12:00' },
+  { contract_id: 'CT-20261019-CL002', client_id: 'CL-002', start_date: '2026-10-19', end_date: '2026-11-01', status: '확정', confirmed_by: 'AD-001', confirmed_at: '2026-10-16 09:15:00' },
+  { contract_id: 'CT-20261027-CL003', client_id: 'CL-003', start_date: '2026-10-27', end_date: '2026-11-01', status: '확정', confirmed_by: 'AD-001', confirmed_at: '2026-10-27 10:02:00' },
+  { contract_id: 'CT-20261102-CL001', client_id: 'CL-001', start_date: '2026-11-02', end_date: '2026-11-15', status: '초안', confirmed_by: null, confirmed_at: null },
+  { contract_id: 'CT-20261102-CL002', client_id: 'CL-002', start_date: '2026-11-02', end_date: '2026-11-15', status: '초안', confirmed_by: null, confirmed_at: null },
+  { contract_id: 'CT-20261102-CL003', client_id: 'CL-003', start_date: '2026-11-02', end_date: '2026-11-15', status: '초안', confirmed_by: null, confirmed_at: null },
+]
+
+// 처음 계약에 넣은 품종. 사과(후지)는 10-28 출하 시작이라 아직 어느 계약에도 없다 (43번 추가 후보로 보인다)
+export const contractItemKeys = ['253-00', '245-00', '211-06', '252-00', '226-00', '317-00', '151-00', '152-01']
+
+// 품종별 위험 완충분 b (모델 학습 때 계산해 저장, REQ-11·40). 변동 큼 품종은 상한 30%
+export const bufferRates = { '253-00': 0.3, '245-00': 0.06, '211-06': 0.12, '252-00': 0.09, '226-00': 0.3, '411-05': 0.08, '317-00': 0.07, '151-00': 0.05, '152-01': 0.08 }
+
+// 계약 뒤에 바꾼 줄 (API 20 기록). 적지 않은 칸은 직전 줄에서 복사한다
+export const contractChanges = [
+  { contract_id: 'CT-20261019-CL001', item_code: '253', kind_code: '00', valid_from: '2026-10-27', unit_price: 11200, is_active: 1, reason: '시세 상승 반영', changed_by: 'AD-001' },
+  { contract_id: 'CT-20261019-CL001', item_code: '226', kind_code: '00', valid_from: '2026-10-29', is_active: 0, reason: '출하 종료', changed_by: 'AD-001' },
+]

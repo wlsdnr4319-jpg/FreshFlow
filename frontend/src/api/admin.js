@@ -1,4 +1,4 @@
-import { clients, clientShares, dashboardSummary, fixedAlerts, lots, orders, priceForecast, products, salesForecast, weeklySales } from '../mocks/adminData'
+import { bufferRates, clients, clientShares, contractChanges, contractItemKeys, contracts, dashboardSummary, fixedAlerts, lots, orders, priceForecast, products, salesForecast, weeklySales } from '../mocks/adminData'
 import { keyOf } from '../utils/format'
 
 const TODAY = '2026-10-30' // 기준 날짜 (가짜)
@@ -405,4 +405,184 @@ export async function updateClient(clientId, changes) {
 export async function resetClientPassword(clientId, newPassword) {
   findClient(clientId)
   if (!newPassword) throw new Error('새 비밀번호를 입력하세요') // 400
+}
+
+const MIN_MARGIN = 0.1 // 최소 수익률 (shortcut: 설정 API 13번 가짜가 생기면 거기서 읽는다)
+const round10 = (n) => Math.round(n / 10) * 10
+const marginOf = (clientId) => Math.round((BASE_MARGIN + findClient(clientId).margin_adj) * 10000) / 10000
+
+// 추천가와 근거 (REQ-11). 모델을 안 쓰는 품종은 P̂2 자리에 P7 을 쓴다
+// shortcut: P7(최근 7일 평균) 대신 오늘 경락가를 쓴다. 경락가 이력(42번) 가짜를 만들 때 평균으로 바꾼다
+function suggest(p, margin) {
+  const f = priceForecast.find((r) => keyOf(r) === keyOf(p))
+  const p7 = f.today_price
+  const p2 = f.use_model ? f.pred_price : null
+  const hat = p2 ?? p7
+  const b = bufferRates[keyOf(p)]
+  return {
+    recent_price: p7,
+    pred_price: p2,
+    buffer_rate: b,
+    base_cost: Math.round((p7 + hat) / 2),
+    suggested_price: round10(Math.max(((p7 + hat * (1 + b)) / 2) * (1 + margin), Math.max(p7, hat) * (1 + MIN_MARGIN))),
+    volatile: f.volatile,
+  }
+}
+
+// 계약 줄. 처음에 한 번 만든다: 계약마다 시작일 줄(계약가 = 추천가), 그 뒤 바꾼 기록은 직전 줄을 복사해 더한다
+const contractLines = contracts.flatMap((c) =>
+  products
+    .filter((p) => contractItemKeys.includes(keyOf(p)))
+    .map((p) => {
+      const s = suggest(p, marginOf(c.client_id))
+      return { contract_id: c.contract_id, item_code: p.item_code, kind_code: p.kind_code, valid_from: c.start_date, ...s, unit_price: s.suggested_price, is_active: 1, reason: null, changed_by: null }
+    }),
+)
+contractChanges.forEach((ch) => {
+  const prev = contractLines.filter((l) => l.contract_id === ch.contract_id && keyOf(l) === keyOf(ch)).at(-1)
+  contractLines.push({ ...prev, ...ch })
+})
+
+const findContract = (contractId) => {
+  const contract = contracts.find((c) => c.contract_id === contractId)
+  if (!contract) throw new Error('없는 계약입니다') // 실제 API는 404
+  return contract
+}
+
+// API 16번 (값을 비우면 걸러내지 않음). date 를 주면 그날 기간 안인 계약
+export async function getContracts({ clientId = '', status = '', date = '' } = {}) {
+  return contracts
+    .filter(
+      (c) =>
+        (!clientId || c.client_id === clientId) &&
+        (!status || c.status === status) &&
+        (!date || (c.start_date <= date && date <= c.end_date)),
+    )
+    .map((c) => ({ ...c, client_name: findClient(c.client_id).name }))
+}
+
+// API 17번. 수정 기록까지 모든 줄 (품종·적용일 순). 오늘(초안은 시작일) 적용되는 줄이 current
+export async function getContract(contractId) {
+  const c = findContract(contractId)
+  const asOf = c.status === '초안' && c.start_date > TODAY ? c.start_date : TODAY
+  const inPeriod = c.start_date <= asOf && asOf <= c.end_date
+  const mine = contractLines
+    .filter((l) => l.contract_id === contractId)
+    .sort((a, b) => keyOf(a).localeCompare(keyOf(b)) || a.valid_from.localeCompare(b.valid_from))
+  // 품종마다 asOf 까지 적용된 줄 중 가장 늦은 줄
+  const isCurrent = (l) => inPeriod && l === mine.filter((x) => keyOf(x) === keyOf(l) && x.valid_from <= asOf).at(-1)
+  return {
+    ...c,
+    client_name: findClient(c.client_id).name,
+    margin: marginOf(c.client_id),
+    lines: mine.map((l) => ({ ...itemOf(productOf(l)), ...l, current: isCurrent(l) })),
+  }
+}
+
+// API 18번. 초안만 고친다. unit_price 바꾸기 / remove 줄 빼기 / add 품종 넣기 (계약가를 비우면 추천가)
+export async function updateDraftLines(contractId, changes) {
+  const c = findContract(contractId)
+  if (c.status !== '초안') throw new Error('확정된 계약은 고칠 수 없습니다') // 409
+  for (const ch of changes) {
+    const i = contractLines.findIndex((l) => l.contract_id === contractId && keyOf(l) === keyOf(ch))
+    if (ch.remove) {
+      if (i >= 0) contractLines.splice(i, 1) // 초안은 주문에 쓰인 적이 없어 기록 없이 지운다
+    } else if (ch.add) {
+      if (i >= 0) throw new Error('이미 초안에 있는 품종입니다') // 400 DUPLICATE_ITEM
+      const p = productOf(ch)
+      if (!p) throw new Error('판매할 수 없는 품종입니다') // 400 NOT_IN_CONTRACT
+      const s = suggest(p, marginOf(c.client_id))
+      contractLines.push({ contract_id: contractId, item_code: p.item_code, kind_code: p.kind_code, valid_from: c.start_date, ...s, unit_price: ch.unit_price ?? s.suggested_price, is_active: 1, reason: null, changed_by: null })
+    } else {
+      if (i < 0) throw new Error('초안에 없는 품종입니다') // 400 NOT_IN_CONTRACT
+      if (!(ch.unit_price > 0)) throw new Error('계약가는 0보다 커야 합니다') // 400
+      contractLines[i].unit_price = ch.unit_price
+    }
+  }
+  return getContract(contractId)
+}
+
+// API 19번. 이미 확정이면 그대로 돌려준다
+export async function confirmContract(contractId) {
+  const c = findContract(contractId)
+  if (c.status === '확정') return getContract(contractId)
+  if (!contractLines.some((l) => l.contract_id === contractId)) throw new Error('품종이 하나도 없어 확정할 수 없습니다') // 400
+  if (findClient(c.client_id).active === 0) throw new Error('사용 중지한 거래처는 확정할 수 없습니다') // 400
+  c.status = '확정'
+  c.confirmed_by = 'AD-001' // shortcut: 실제 서버는 토큰의 account_id
+  c.confirmed_at = `${TODAY} 09:00:00`
+  return getContract(contractId)
+}
+
+// API 43번. 오늘 판매 가능한 품종 중 이 계약에서 판매 중이 아닌 것 (판매 중단한 품종은 stopped: true → 화면에서 '재개')
+// 판매 가능 = 소비기한 안 재고가 있거나 최근 7일 안에 경락가가 있음
+// shortcut: 가짜 경락가(priceForecast)는 모두 오늘 값이라, 거기 있는 품종은 다 판매 가능으로 본다
+export async function getCandidates(contractId) {
+  const detail = await getContract(contractId)
+  const now = detail.lines.filter((l) => l.current)
+  const selling = now.filter((l) => l.is_active === 1).map(keyOf)
+  const stopped = now.filter((l) => l.is_active === 0).map(keyOf)
+  return products
+    .filter((p) => priceForecast.some((f) => keyOf(f) === keyOf(p)) && !selling.includes(keyOf(p)))
+    .map((p) => ({ ...itemOf(p), ...suggest(p, detail.margin), stopped: stopped.includes(keyOf(p)) }))
+}
+
+// 이 계약에서 그 품종의 오늘까지 가장 늦은 줄 (없으면 undefined)
+const latestLine = (contractId, key) =>
+  contractLines
+    .filter((l) => l.contract_id === contractId && keyOf(l) === keyOf(key) && l.valid_from <= TODAY)
+    .sort((a, b) => a.valid_from.localeCompare(b.valid_from))
+    .at(-1)
+
+// API 20번. 기간 안의 확정 계약에 오늘 날짜 새 줄을 더한다 (같은 품종 오늘 줄이 있으면 덮어쓴다)
+// 판매 중 → 가격 변경 또는 중단 / 중단 → 재개 / 없음 → 추가. 재개·추가는 추천 근거를 오늘 기준으로 다시 계산
+// shortcut: '오늘보다 뒤에 적용되는 줄만 있는 품종 409' 는 가짜 데이터에 그런 줄이 없어 뺐다
+export async function changeContract(contractId, { item_code, kind_code, unit_price, is_active, reason }) {
+  const c = findContract(contractId)
+  if (c.status !== '확정' || TODAY < c.start_date || c.end_date < TODAY) throw new Error('기간 안의 확정 계약만 고칠 수 있습니다') // 409 CONTRACT_STATE
+  if (!reason?.trim()) throw new Error('사유를 적어 주세요') // 400
+  if (unit_price != null && is_active === 0) throw new Error('가격과 판매 중단을 같이 보낼 수 없습니다') // 400 BAD_REQUEST
+  const key = { item_code, kind_code }
+  const prev = latestLine(contractId, key)
+  let line
+  if (prev?.is_active === 1) {
+    if (is_active === 0) line = { ...prev, is_active: 0 }
+    else if (unit_price > 0) line = { ...prev, unit_price }
+    else throw new Error('바꿀 계약가를 적어 주세요') // 400 BAD_REQUEST
+  } else {
+    if (is_active === 0) throw new Error('판매 중이 아닌 품종은 중단할 수 없습니다') // 400 NOT_IN_CONTRACT
+    const p = productOf(key)
+    if (!p || !priceForecast.some((f) => keyOf(f) === keyOf(p))) throw new Error('판매할 수 없는 품종입니다') // 400 NOT_IN_CONTRACT
+    const s = suggest(p, marginOf(c.client_id))
+    line = { contract_id: contractId, ...key, ...s, unit_price: unit_price ?? s.suggested_price, is_active: 1 }
+  }
+  Object.assign(line, { valid_from: TODAY, reason: reason.trim(), changed_by: 'AD-001' }) // shortcut: 실제는 토큰의 account_id
+  const same = contractLines.findIndex((l) => l.contract_id === contractId && keyOf(l) === keyOf(key) && l.valid_from === TODAY)
+  if (same >= 0) contractLines[same] = line
+  else contractLines.push(line)
+  return { ...itemOf(productOf(key)), ...line }
+}
+
+// API 21번. 오늘 유효한 확정 계약 전부(사용 중인 거래처)에 한 품종을 넣는다. 계약마다 20번 기준으로 판단
+// 판매 중 → 건너뜀 / 중단 → 재개 / 없음 → 추가. 계약가는 거래처별 추천가
+export async function addToAllContracts({ item_code, kind_code, reason }) {
+  if (!reason?.trim()) throw new Error('사유를 적어 주세요') // 400
+  const key = { item_code, kind_code }
+  const p = productOf(key)
+  if (!p || !priceForecast.some((f) => keyOf(f) === keyOf(p))) throw new Error('판매할 수 없는 품종입니다') // 400 NOT_IN_CONTRACT
+  const targets = contracts.filter(
+    (c) => c.status === '확정' && c.start_date <= TODAY && TODAY <= c.end_date && findClient(c.client_id).active !== 0,
+  )
+  const added = []
+  const skipped = []
+  for (const c of targets) {
+    const prev = latestLine(c.contract_id, key)
+    if (prev?.is_active === 1) {
+      skipped.push({ contract_id: c.contract_id, reason: '이미 판매 중' })
+      continue
+    }
+    const line = await changeContract(c.contract_id, { ...key, reason })
+    added.push({ contract_id: c.contract_id, unit_price: line.unit_price, resumed: prev?.is_active === 0 })
+  }
+  return { added, skipped } // shortcut: 실제는 한 트랜잭션. 가짜는 실패할 검사를 앞에서 다 해서 되돌릴 일이 없다
 }

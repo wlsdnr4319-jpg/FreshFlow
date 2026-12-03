@@ -146,5 +146,117 @@ JOIN client AS c
 WHERE a.login_id = 't_client01';
 
 
+-- ===============================================
+-- 테스트 거래처 비활성화
+-- ===============================================
+
+-- 0 = 비활성화 / 1 = 활성화
+
+UPDATE produce_dev.client
+SET active = 1
+WHERE client_id = 'T_CL-001';
+
+COMMIT;
+
+
+SELECT client_id, name, active
+FROM produce_dev.client
+WHERE client_id = 'T_CL-001';
+
+
+USE produce_dev;
+
+SHOW TABLES;
+
  
- 
+ -- ===============================================
+-- 07. 테스트용 주문 테이블 생성
+-- ===============================================
+
+USE produce_dev;
+
+CREATE TABLE IF NOT EXISTS customer_order (
+    order_id VARCHAR(20) NOT NULL,
+    client_id VARCHAR(10) NOT NULL,
+    contract_id VARCHAR(20) NOT NULL,
+    order_date DATE NOT NULL,
+    status ENUM('접수', '출고', '취소')
+        NOT NULL DEFAULT '접수',
+    shipped_date DATE NULL,
+    created_at DATETIME NOT NULL
+        DEFAULT CURRENT_TIMESTAMP,
+
+    PRIMARY KEY (order_id),
+
+    FOREIGN KEY (client_id)
+        REFERENCES client(client_id),
+
+    FOREIGN KEY (contract_id)
+        REFERENCES price_contract(contract_id),
+
+    INDEX idx_customer_order_client_date
+        (client_id, order_date),
+
+    INDEX idx_customer_order_status_date
+        (status, order_date),
+
+    CONSTRAINT chk_customer_order_shipped CHECK (
+        (
+            status = '출고'
+            AND shipped_date IS NOT NULL
+            AND shipped_date >= order_date
+        )
+        OR (
+            status <> '출고'
+            AND shipped_date IS NULL
+        )
+    )
+)
+ENGINE=InnoDB
+DEFAULT CHARACTER SET=utf8mb4
+COLLATE=utf8mb4_unicode_ci;
+
+
+-- ===============================================
+-- 08. STEP 10-F 거래처 목록 검증
+-- ===============================================
+
+-- 주문 테이블 생성 여부 확인
+SHOW TABLES LIKE 'customer_order';
+
+-- 주문 테이블 구조 확인
+DESC customer_order;
+
+-- 거래처 담당자, 연락처, 주소 확인
+SELECT
+    client_id,
+    name,
+    manager,
+    phone,
+    address
+FROM client;
+
+-- 거래처별 유효 주문 수 확인
+SELECT
+    c.client_id,
+    c.name,
+    c.manager,
+    c.phone,
+    c.address,
+    COUNT(o.order_id) AS order_count
+FROM client AS c
+LEFT JOIN customer_order AS o
+    ON c.client_id = o.client_id
+    AND o.status IN ('접수', '출고')
+    AND o.order_date <= (
+        SELECT base_date
+        FROM setting
+        WHERE id = 1
+    )
+GROUP BY
+    c.client_id,
+    c.name,
+    c.manager,
+    c.phone,
+    c.address
+ORDER BY c.client_id;

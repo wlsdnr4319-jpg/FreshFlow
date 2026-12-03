@@ -64,6 +64,7 @@ class ClientAPITest(fixtures.RefreshTokenTest):
     def test_client_list_filter_first_order_and_no_sensitive_values(self):
         token = self.admin_token()
         created = self.create()
+        another = self.create(f"t_other_{self.user_id}")
         with self.sessions.begin() as db:
             db.get(Client, self.client_id).active = 0
             db.add_all([
@@ -73,16 +74,36 @@ class ClientAPITest(fixtures.RefreshTokenTest):
                               contract_id=created.contract_id, order_date=date(2026, 11, 1), status="접수"),
                 CustomerOrder(order_id=f"T_{created.client_id}-003", client_id=self.client_id,
                               contract_id=created.contract_id, order_date=date(2026, 10, 31), status="접수"),
+                CustomerOrder(order_id=f"T_{created.client_id}-004", client_id=created.client_id,
+                              contract_id=created.contract_id, order_date=date(2026, 10, 29), status="접수"),
+                CustomerOrder(order_id=f"T_{created.client_id}-005", client_id=created.client_id,
+                              contract_id=created.contract_id, order_date=date(2026, 10, 30), status="출고",
+                              shipped_date=date(2026, 10, 30)),
+                CustomerOrder(order_id=f"T_{another.client_id}-001", client_id=another.client_id,
+                              contract_id=another.contract_id, order_date=date(2026, 10, 30), status="접수"),
             ])
         status, _, raw = self.http("GET", "/api/admin/clients", token=token)
         self.assertEqual(status, 200)
         listing = {row["client_id"]: row for row in json.loads(raw)}
         one, two = listing[created.client_id], listing[self.client_id]
         self.assertEqual(set(one), {"client_id","name","login_id","margin_adj","applied_margin",
-            "first_order_date","record_days","active","created_date"})
+            "first_order_date","record_days","active","created_date","manager","phone","address","order_count"})
         self.assertEqual((one["applied_margin"], one["first_order_date"], one["record_days"]), (0.23, "2026-10-20", 10))
         self.assertEqual((two["first_order_date"], two["record_days"]), (None, 0))
+        self.assertEqual((one["order_count"], two["order_count"], listing[another.client_id]["order_count"]), (2, 0, 1))
+        fields = ("manager", "phone", "address")
+        payload = self.payload()
+        self.assertEqual(tuple(one[field] for field in fields), tuple(payload[field] for field in fields))
         self.assertNotIn(b"password", raw)
+        changes = {"manager": "Updated Manager", "phone": "010-0000-0000", "address": "Updated Address"}
+        status, _, updated = self.http("PATCH", f"/api/admin/clients/{created.client_id}", token=token, body=changes)
+        self.assertEqual(status, 200)
+        self.assertEqual(set(json.loads(updated)), {"client_id", "name", "login_id", "margin_adj", "active", "created_date"})
+        status, _, raw = self.http("GET", "/api/admin/clients", token=token)
+        self.assertEqual(status, 200)
+        updated = {row["client_id"]: row for row in json.loads(raw)}[created.client_id]
+        self.assertEqual({field: updated[field] for field in fields}, changes)
+        self.assertEqual(updated["order_count"], 2)
         for active, expected in ((0, self.client_id), (1, created.client_id)):
             status, _, body = self.http("GET", f"/api/admin/clients?active={active}", token=token)
             self.assertEqual(status, 200)

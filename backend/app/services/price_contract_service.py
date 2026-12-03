@@ -1,3 +1,4 @@
+from collections import defaultdict
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -31,6 +32,7 @@ if TYPE_CHECKING:
     from app.models.price_forecast import PriceForecast
 
 CONTRACT_CYCLE_DAYS = 14
+RENEWAL_DRAFT_LEAD_DAYS = 3
 
 
 def current_contract_period(contract_start: date, base_date: date) -> tuple[date, date]:
@@ -44,10 +46,14 @@ def current_contract_period(contract_start: date, base_date: date) -> tuple[date
     return start, start + timedelta(days=CONTRACT_CYCLE_DAYS - 1)
 
 
+def _contract_id(client_id: str, start: date) -> str:
+    return f"CT-{start:%Y%m%d}-{client_id.replace('-', '')}"
+
+
 def add_initial_contract(db: Session, client: Client, contract_start: date) -> PriceContract:
     _, end = current_contract_period(contract_start, client.created_date)
     contract = PriceContract(
-        contract_id=f"CT-{client.created_date:%Y%m%d}-{client.client_id.replace('-', '')}",
+        contract_id=_contract_id(client.client_id, client.created_date),
         client_id=client.client_id,
         start_date=client.created_date,
         end_date=end,
@@ -332,7 +338,7 @@ def get_contract_detail(db: Session, contract_id: str) -> ContractDetail:
         lines=[_line_response(line, product, current=line in current_keys) for line, product in rows],
     )
 
-def _recommendation_http_error(error: RecommendationError) -> HTTPException:
+def recommendation_http_error(error: RecommendationError) -> HTTPException:
     if error.code in {"INVENTORY_TABLE_UNAVAILABLE", "FORECAST_TABLE_UNAVAILABLE", "FORECAST_NOT_FOUND"}:
         return _contract_error(503, "CONTRACT_RECOMMENDATION_UNAVAILABLE", "계약 추천가를 생성할 수 없습니다")
     return _contract_error(500, "CONTRACT_WRITE_FAILED", "계약 변경을 저장하지 못했습니다")
@@ -344,7 +350,7 @@ def _contract_write(sessions: sessionmaker):
         with sessions.begin() as db:
             yield db
     except RecommendationError as error:
-        raise _recommendation_http_error(error) from None
+        raise recommendation_http_error(error) from None
     except SQLAlchemyError:
         raise _contract_error(500, "CONTRACT_WRITE_FAILED", "계약 변경을 저장하지 못했습니다") from None
 
@@ -576,8 +582,12 @@ def list_candidates(db: Session, contract_id: str) -> list[ContractCandidate]:
                 suggested_price=price.suggested_price, volatile=price.volatile, stopped=state == "stopped",
             ))
     except RecommendationError as error:
-        raise _recommendation_http_error(error) from None
+        raise recommendation_http_error(error) from None
     return candidates
+
+
+def _overlap_conditions(start: date, end: date):
+    return PriceContract.start_date <= end, PriceContract.end_date >= start
 
 
 def confirm_contract(sessions: sessionmaker, contract_id: str, admin_id: str) -> ContractDetail:
@@ -595,8 +605,7 @@ def confirm_contract(sessions: sessionmaker, contract_id: str, admin_id: str) ->
         overlaps = db.scalar(select(exists().where(
             PriceContract.client_id == contract.client_id,
             PriceContract.contract_id != contract.contract_id,
-            PriceContract.start_date <= contract.end_date,
-            PriceContract.end_date >= contract.start_date,
+            *_overlap_conditions(contract.start_date, contract.end_date),
         )))
         if overlaps:
             raise _contract_error(409, "CONTRACT_OVERLAP", "같은 거래처의 계약 기간이 겹칩니다")
@@ -606,3 +615,45 @@ def confirm_contract(sessions: sessionmaker, contract_id: str, admin_id: str) ->
         contract.confirmed_at = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
         db.flush()
         return get_contract_detail(db, contract_id)
+
+
+def stage_renewal_drafts(db: Session, setting: Setting) -> int:
+    """Stage next-cycle drafts using the caller's locked, target-date setting.
+
+    The caller holds the singleton setting lock and stages any lot disposal first.
+    """
+    today = setting.base_date
+    _, current_end = current_contract_period(setting.contract_start, today)
+    start = current_end + timedelta(days=1)
+    if (start - today).days > RENEWAL_DRAFT_LEAD_DAYS:
+        return 0
+    end = start + timedelta(days=CONTRACT_CYCLE_DAYS - 1)
+
+    overlaps = defaultdict(list)
+    for contract in db.scalars(
+        select(PriceContract).where(*_overlap_conditions(start, end))
+        .order_by(PriceContract.contract_id).with_for_update()
+    ):
+        overlaps[contract.client_id].append(contract)
+    clients = db.scalars(
+        select(Client).where(Client.active == 1).order_by(Client.client_id)
+        .with_for_update().execution_options(populate_existing=True)
+    ).all()
+    pending = []
+    for client in clients:
+        existing = overlaps[client.client_id]
+        if any((row.start_date, row.end_date) != (start, end) for row in existing):
+            raise _contract_error(409, "CONTRACT_OVERLAP", "같은 거래처의 계약 기간이 겹칩니다")
+        if not existing:
+            pending.append(client)
+
+    for client in pending:
+        contract = PriceContract(
+            contract_id=_contract_id(client.client_id, start), client_id=client.client_id,
+            start_date=start, end_date=end, status="초안", confirmed_by=None, confirmed_at=None,
+        )
+        db.add(contract)
+        db.flush()
+        add_draft_contract_lines(db, contract, setting, client)
+        db.flush()
+    return len(pending)

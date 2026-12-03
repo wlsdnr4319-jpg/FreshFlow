@@ -4,7 +4,10 @@ from datetime import date, timedelta
 from sqlalchemy import and_, select, func
 from sqlalchemy.exc import SQLAlchemyError, IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
-
+from io import BytesIO
+from os import environ
+from pathlib import Path as FilePath
+from xml.sax.saxutils import escape
 from app.models import (
     Client,
     CustomerOrder,
@@ -417,3 +420,78 @@ def cancel_my_order(
         raise _order_error(
             500, "ORDER_WRITE_FAILED", "주문 취소를 저장하지 못했습니다",
         ) from None
+def get_my_order_pdf(db: Session, order_id: str, client_id: str) -> tuple[str, bytes]:
+    order = get_my_order_detail(db=db, order_id=order_id, client_id=client_id)
+
+    if order.status == "취소":
+        raise _order_error(409, "ORDER_STATE", "취소된 주문은 PDF로 받을 수 없습니다")
+
+    client_name = db.scalar(select(Client.name).where(Client.client_id == client_id))
+    if client_name is None:
+        raise _order_error(404, "NOT_FOUND", "거래처를 찾을 수 없습니다")
+
+    return order.order_id, _render_order_pdf(order, client_name)
+
+
+def _render_order_pdf(order: OrderDetailResponse, client_name: str) -> bytes:
+    try:
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.styles import ParagraphStyle
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.ttfonts import TTFont
+        from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer, TableStyle
+    except ImportError:
+        raise _order_error(503, "PDF_UNAVAILABLE", "PDF 생성 환경을 확인해 주세요") from None
+
+    default_font = FilePath(environ.get("WINDIR", r"C:\Windows")) / "Fonts" / "malgun.ttf"
+    font_path = FilePath(environ.get("ORDER_PDF_FONT") or default_font)
+    if not font_path.is_file():
+        raise _order_error(503, "PDF_FONT_UNAVAILABLE", "한글 PDF 글꼴을 찾을 수 없습니다")
+
+    font_name = "OrderPdfKorean"
+    if font_name not in pdfmetrics.getRegisteredFontNames():
+        pdfmetrics.registerFont(TTFont(font_name, str(font_path)))
+
+    body = ParagraphStyle(
+        "OrderPdfBody", fontName=font_name, fontSize=10, leading=15, wordWrap="CJK"
+    )
+    title = ParagraphStyle("OrderPdfTitle", parent=body, fontSize=19, leading=27)
+
+    rows = [["품종", "수량 (kg)", "계약가 (원/kg)", "금액 (원)"]]
+    for line in order.lines:
+        name = escape(f"{line.item_name} / {line.kind_name}")
+        rows.append([
+            Paragraph(name, body),
+            f"{line.qty:,}", f"{line.unit_price:,}", f"{line.amount:,}",
+        ])
+
+    table = LongTable(rows, colWidths=[195, 70, 105, 135], repeatRows=1)
+    table.setStyle(TableStyle([
+        ("FONTNAME", (0, 0), (-1, -1), font_name),
+        ("FONTSIZE", (0, 0), (-1, -1), 10),
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E7EEF5")),
+        ("LINEBELOW", (0, 0), (-1, -1), 0.35, colors.HexColor("#CDD5DF")),
+        ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+
+    buffer = BytesIO()
+    doc = SimpleDocTemplate(
+        buffer, pagesize=A4, leftMargin=36, rightMargin=36,
+        topMargin=36, bottomMargin=36,
+    )
+    doc.build([
+        Paragraph("주문서", title),
+        Paragraph(
+            f"주문 번호 {escape(order.order_id)}<br/>"
+            f"거래처 {escape(client_name)}<br/>"
+            f"주문일 {order.order_date:%Y-%m-%d}<br/>"
+            f"상태 {escape(order.status)}", body,
+        ),
+        Spacer(1, 12),
+        table,
+        Spacer(1, 12),
+        Paragraph(f"총금액 {order.total_amount:,}원", body),
+    ])
+    return buffer.getvalue()

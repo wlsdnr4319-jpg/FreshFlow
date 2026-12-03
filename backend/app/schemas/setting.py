@@ -33,3 +33,19 @@ class SettingResponse(BaseModel):
     contract_start: date
     contract_cycle_days: int
     base_date: date
+
+
+class BaseDateChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    base_date: date
+
+
+class BaseDateDiscardResult(BaseModel):
+    base_date: date
+    lots_discarded: int
+    discarded_qty: int
+
+
+class BaseDateChangeResult(BaseDateDiscardResult):
+    drafts_created: int

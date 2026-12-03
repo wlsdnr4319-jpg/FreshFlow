@@ -151,7 +151,7 @@ class SettingsAPITest(fixtures.ClientAPITest):
         spec = json.loads(raw)
         paths = spec["paths"]
         self.assertEqual(set(paths[SETTINGS_PATH]), {"get", "patch"})
-        self.assertNotIn(SETTINGS_PATH + "/base-date", paths)
+        self.assertEqual(set(paths[SETTINGS_PATH + "/base-date"]), {"put"})
 
         request = paths[SETTINGS_PATH]["patch"]["requestBody"]["content"]["application/json"]["schema"]
 

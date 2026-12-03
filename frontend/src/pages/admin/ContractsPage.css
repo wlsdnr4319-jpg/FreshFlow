@@ -10,3 +10,5 @@
 .contract-candidates .table { margin-bottom: var(--space-2); }
 .contract-edit .contract-reason { width: 12em; }
 .contract-candidates > .contract-reason { display: block; width: 20em; margin-bottom: var(--space-2); }
+.contract-chart { margin-bottom: var(--space-3); padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface); }
+.contract-chart h3 { display: flex; align-items: baseline; gap: var(--space-2); margin: 0 0 var(--space-2); font-size: var(--text-md); }

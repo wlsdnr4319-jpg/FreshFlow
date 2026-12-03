@@ -586,3 +586,33 @@ export async function addToAllContracts({ item_code, kind_code, reason }) {
   }
   return { added, skipped } // shortcut: 실제는 한 트랜잭션. 가짜는 실패할 검사를 앞에서 다 해서 되돌릴 일이 없다
 }
+
+// 가짜 경락가 이력: 오늘 시세(priceForecast.today_price)를 중심으로 요일마다 출렁이고, 주마다 조금씩 오른다
+// shortcut: 마스터.csv 대신 만든 값. 진짜 API 를 붙이면 지운다
+const WAVE = [0, 2, 1, -1, -2, -1, 1]
+const daysBetween = (a, b) => Math.round((new Date(b) - new Date(a)) / 86400000)
+const avg = (list) => (list.length ? Math.round(list.reduce((s, p) => s + p.price, 0) / list.length) : null)
+
+// API 42번. from 기본값 = to 의 29일 전 (30일), to 는 오늘보다 늦으면 오늘로 자른다
+export async function getPriceHistory(itemCode, kindCode, { from = '', to = TODAY } = {}) {
+  const f = priceForecast.find((r) => keyOf(r) === keyOf({ item_code: itemCode, kind_code: kindCode }))
+  if (!f) throw new Error('경락가 기록이 없는 품종입니다') // 404
+  const end = to > TODAY ? TODAY : to
+  const start = from || addDays(end, -29)
+  const step = round10(f.today_price * (f.volatile ? 0.05 : 0.02)) // 변동 큼 품종은 더 크게 출렁인다
+  const prices = []
+  for (let d = start; d <= end; d = addDays(d, 1)) {
+    if (new Date(d).getUTCDay() === 0) continue // 일요일은 경매 없음
+    const back = daysBetween(d, end)
+    prices.push({ price_date: d, price: round10(f.today_price + step * (WAVE[back % 7] - Math.floor(back / 7))) })
+  }
+  const within = (n) => prices.filter((p) => daysBetween(p.price_date, end) < n)
+  return {
+    item_code: itemCode,
+    kind_code: kindCode,
+    market: '가락도매', // shortcut: 품종마다 시장이 다르지만 가짜 데이터엔 시장 칸이 없다
+    p7: avg(within(7)) ?? prices.at(-1)?.price ?? null,
+    p3: avg(within(3)),
+    prices,
+  }
+}

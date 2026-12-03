@@ -3,20 +3,22 @@ import csv
 import re
 import sys
 from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 from pathlib import Path
-from app.models import (
-    Account, Client, CustomerOrder, OrderLine,
-    PriceContract, PriceContractLine, Product,
-)
 
-DATA = Path(__file__).resolve().parent
-ROOT = DATA.parent
+DATA = Path(__file__).resolve().parent  # C:\study\SEMI\semi\data
+ROOT = DATA.parent                     # C:\study\SEMI\semi
+
+# backend 폴더 안에 app 패키지가 있으므로 경로를 먼저 등록합니다.
 sys.path.insert(0, str(ROOT / "backend"))
 
 from sqlalchemy import insert, select, tuple_
 from sqlalchemy.exc import SQLAlchemyError
+
 from app.database import engine
 from app.models import Client, CustomerOrder, OrderLine, PriceContract, Product
+
+
 
 def require(condition, message):
     if not condition:

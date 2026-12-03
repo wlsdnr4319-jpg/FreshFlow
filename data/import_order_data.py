@@ -3,8 +3,11 @@ import csv
 import re
 import sys
 from datetime import date, datetime, time, timedelta
-from decimal import Decimal
 from pathlib import Path
+from app.models import (
+    Account, Client, CustomerOrder, OrderLine,
+    PriceContract, PriceContractLine, Product,
+)
 
 DATA = Path(__file__).resolve().parent
 ROOT = DATA.parent

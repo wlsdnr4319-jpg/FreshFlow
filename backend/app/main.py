@@ -27,6 +27,7 @@ from app.routers.setting import router as setting_router
 from app.routers.statistics import router as statistics_router
 from app.routers.user_order_detail import router as order_detail_router
 from app.routers.admin_order import router as admin_order_router
+from app.routers.admin_planning import router as admin_planning_router
 # ==============================
 # FastAPI 서버 설정
 # ==============================
@@ -56,6 +57,7 @@ app.include_router(statistics_router)
 app.include_router(dashboard_router)
 app.include_router(order_detail_router)
 app.include_router(admin_order_router)
+app.include_router(admin_planning_router)
 
 def _declared_field_path(annotation, location: tuple) -> str:
     """Keep declared names and list indexes, excluding client-supplied keys."""

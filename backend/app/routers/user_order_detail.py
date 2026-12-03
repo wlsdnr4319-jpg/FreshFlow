@@ -1,8 +1,9 @@
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Security
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Security, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session, sessionmaker
+from urllib.parse import quote
 
 from app.database import get_db
 from app.routers.auth import get_rtr_session_factory
@@ -96,3 +97,28 @@ def cancel_order(
     sessions: Annotated[sessionmaker, Depends(get_rtr_session_factory)],
 ) -> OrderCancelResponse:
     return order_detail_service.cancel_my_order(sessions, client_id, order_id)
+
+@router.get(
+    "/{order_id}/pdf",
+    response_class=Response,
+    responses={
+        200: {"content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}}},
+        404: {"description": "주문 없음"},
+        409: {"description": "취소된 주문"},
+    },
+)
+def download_order_pdf(
+    order_id: Annotated[str, Path(min_length=1, max_length=20)],
+    db: Annotated[Session, Depends(get_db)],
+    client_id: Annotated[str, Depends(require_user_client_id)],
+) -> Response:
+    actual_order_id, pdf = order_detail_service.get_my_order_pdf(db, order_id, client_id)
+    filename = quote(f"{actual_order_id}.pdf", safe="")
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"; filename*=UTF-8\'\'{filename}',
+            "Cache-Control": "private, no-store",
+        },
+    )

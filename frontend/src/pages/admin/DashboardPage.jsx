@@ -26,26 +26,31 @@ function Choice({ options, value, onChange }) {
 const ALERT_VIEW = {
   expiry: (a) => ({
     label: '소비기한 임박',
+    badge: 'badge-pink',
     text: `${nameOf(a)} ${a.lot_id} · ${a.expire_date}까지 · ${fmt(a.current_qty)}kg`,
     to: `/admin/inventory?item=${keyOf(a)}`,
   }),
   stock: (a) => ({
     label: '재고 부족',
+    badge: 'badge-amber',
     text: `${nameOf(a)} ${fmt(a.need_qty)}kg 부족 (재고 ${fmt(a.available_qty)}kg)`,
     to: '/admin/forecast',
   }),
   price: (a) => ({
     label: '시세 이탈',
+    badge: 'badge-red',
     text: `${nameOf(a)} · ${a.client_name} 계약가 ${fmt(a.unit_price)}원, 최근 3일 평균 ${fmt(a.recent3_price)}원 (지금 수익률 ${pct(a.margin_now)})`,
     to: '/admin/contracts',
   }),
   contract: (a) => ({
     label: '계약 초안',
+    badge: 'badge-blue',
     text: `${a.client_name} ${a.start_date}부터 계약 초안이 확정 전입니다`,
     to: '/admin/contracts',
   }),
   forecast: (a) => ({
     label: '예측 불가',
+    badge: 'badge-gray',
     text: `${a.client_name} 주문 기록 ${a.record_days}일 (28일부터 예측)`,
     to: '/admin/forecast',
   }),
@@ -111,7 +116,7 @@ function DashboardPage() {
               return (
                 <li key={i}>
                   <Link to={v.to}>
-                    <span className="alert-label">{v.label}</span>
+                    <span className={`badge ${v.badge}`}>{v.label}</span>
                     {v.text}
                   </Link>
                 </li>

@@ -17,6 +17,13 @@ const FIELDS = [
 ]
 const EMPTY_FORM = { name: '', manager: '', phone: '', address: '', margin_adj: '0', login_id: '', password: '' }
 
+// 거래처 상태 배지 (화면설계서 SCR-09: 거래 중 초록, 신규 파랑, 사용 중지 회색)
+function StatusBadge({ client: c }) {
+  if (c.active === 0) return <span className="badge badge-gray">사용 중지</span>
+  if (c.record_days < 28) return <span className="badge badge-blue">신규 ({c.record_days}일)</span>
+  return <span className="badge badge-green">거래 중</span>
+}
+
 function ClientsPage() {
   const [list, setList] = useState(null)
   const [version, setVersion] = useState(0) // 처리 뒤 올려서 목록을 다시 받는다
@@ -114,7 +121,7 @@ function ClientsPage() {
                 {pct(c.applied_margin)}
               </td>
               <td>
-                {c.active === 0 ? '사용 중지' : c.record_days < 28 ? `신규 (${c.record_days}일)` : '거래 중'} · {c.order_count}건
+                <StatusBadge client={c} /> {c.order_count}건
               </td>
               <td>{c.created_date}</td>
               <td>
@@ -131,10 +138,10 @@ function ClientsPage() {
                       onChange={(e) => setEditing({ ...editing, value: e.target.value })}
                     />
                     {editing.kind === 'margin' && '%p'}
-                    <button type="button" className="btn btn-primary" disabled={editing.value === ''} onClick={saveEdit}>
+                    <button type="button" className="btn btn-primary btn-sm" disabled={editing.value === ''} onClick={saveEdit}>
                       저장
                     </button>
-                    <button type="button" className="btn" onClick={() => setEditing(null)}>
+                    <button type="button" className="btn btn-sm" onClick={() => setEditing(null)}>
                       취소
                     </button>
                   </span>
@@ -142,15 +149,15 @@ function ClientsPage() {
                   <span className="client-actions">
                     <button
                       type="button"
-                      className="btn"
+                      className="btn btn-sm"
                       onClick={() => setEditing({ client_id: c.client_id, kind: 'margin', value: String(Math.round(c.margin_adj * 1000) / 10) })}
                     >
                       수익률 조정
                     </button>
-                    <button type="button" className="btn" onClick={() => setEditing({ client_id: c.client_id, kind: 'password', value: '' })}>
+                    <button type="button" className="btn btn-sm" onClick={() => setEditing({ client_id: c.client_id, kind: 'password', value: '' })}>
                       비밀번호 변경
                     </button>
-                    <button type="button" className="btn" onClick={() => toggleActive(c)}>
+                    <button type="button" className={c.active === 1 ? 'btn btn-sm btn-danger' : 'btn btn-sm'} onClick={() => toggleActive(c)}>
                       {c.active === 1 ? '사용 중지' : '다시 사용'}
                     </button>
                   </span>

@@ -139,10 +139,10 @@ function InventoryPage() {
                 <td className="num">{fmt(r.pending_qty)}</td>
                 <td className="num">
                   {fmt(r.available_qty)}
-                  {shortage > 0 && <span className="warn"> ({fmt(shortage)} 부족)</span>}
+                  {shortage > 0 && <> <span className="badge badge-amber">{fmt(shortage)} 부족</span></>}
                 </td>
                 <td className="num">
-                  {r.expiring_qty > 0 ? <span className="warn">{fmt(r.expiring_qty)}</span> : 0}
+                  {r.expiring_qty > 0 ? <span className="badge badge-pink">{fmt(r.expiring_qty)}kg</span> : 0}
                 </td>
                 <td>{r.nearest_expire ?? '-'}</td>
                 <td className="num">{r.lot_count}</td>
@@ -187,7 +187,7 @@ function InventoryPage() {
                     <td className="num">{fmt(l.current_qty)}</td>
                     <td>{l.expire_date}</td>
                     <td>
-                      {l.days_left <= 2 ? <span className="warn">임박 D-{l.days_left}</span> : `D-${l.days_left}`}
+                      {l.days_left <= 2 ? <span className="badge badge-pink">임박 D-{l.days_left}</span> : `D-${l.days_left}`}
                     </td>
                   </tr>
                 ))}

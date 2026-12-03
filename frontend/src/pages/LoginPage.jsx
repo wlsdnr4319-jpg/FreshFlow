@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { homePath, useAuth } from '../auth/AuthContext'
+import './LoginPage.css'
 
 function LoginPage() {
   const { account, login } = useAuth()
@@ -18,17 +19,27 @@ function LoginPage() {
   }
 
   return (
-    <form onSubmit={handleSubmit}>
-      <h1>FreshFlow 로그인</h1>
-      <label>
-        아이디 <input name="login_id" autoComplete="username" required />
-      </label>
-      <label>
-        비밀번호 <input name="password" type="password" autoComplete="current-password" required />
-      </label>
-      {error && <p role="alert">{error}</p>}
-      <button type="submit">로그인</button>
-    </form>
+    <div className="login-wrap">
+      <form className="login-card" onSubmit={handleSubmit}>
+        <h1>🌿 FreshFlow 로그인</h1>
+        <label>
+          아이디
+          <input className="input" name="login_id" autoComplete="username" required />
+        </label>
+        <label>
+          비밀번호
+          <input className="input" name="password" type="password" autoComplete="current-password" required />
+        </label>
+        {error && (
+          <p role="alert" className="warn">
+            {error}
+          </p>
+        )}
+        <button type="submit" className="btn btn-primary">
+          로그인
+        </button>
+      </form>
+    </div>
   )
 }
 

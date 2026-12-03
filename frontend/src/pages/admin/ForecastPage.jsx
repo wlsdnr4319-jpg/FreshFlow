@@ -63,7 +63,7 @@ function ForecastPage() {
       </div>
 
       {sales.unpredictable_clients.map((c) => (
-        <p key={c.client_id} className="forecast-warn">
+        <p key={c.client_id} className="banner banner-red">
           ⚠ {c.name}: 데이터 부족(예측 불가) · 주문 기록 {c.record_days}일 (28일부터 예측). 발주 추천에서 뺐습니다
         </p>
       ))}
@@ -92,14 +92,14 @@ function ForecastPage() {
                 <td className="num">{fmt(r.pred_qty)}kg</td>
                 <td className="num">{fmt(r.available_qty)}kg</td>
                 <td className="num">{fmt(r.safety_qty)}kg</td>
-                <td className="num">{r.recommend_qty > 0 ? <strong>{fmt(r.recommend_qty)}kg</strong> : '살 필요 없음'}</td>
+                <td className="num">{r.recommend_qty > 0 ? <strong>{fmt(r.recommend_qty)}kg</strong> : <span className="badge badge-gray">살 필요 없음</span>}</td>
                 <td className="num">
                   {p ? (
                     <>
                       {fmt(p.pred_price)}원{' '}
                       <span className={p.change_rate >= 0 ? 'rate-up' : 'rate-down'}>({pct(p.change_rate)})</span>
-                      {p.volatile === 1 && <span className="tag">변동 큼</span>}
-                      {p.use_model === 0 && <span className="tag">예측 약함</span>}
+                      {p.volatile === 1 && <span className="badge badge-red">변동 큼</span>}
+                      {p.use_model === 0 && <span className="badge badge-gray">예측 약함</span>}
                     </>
                   ) : (
                     '없음'
@@ -116,7 +116,7 @@ function ForecastPage() {
         </tbody>
       </table>
 
-      <p className="notice">
+      <p className="banner banner-blue">
         추천 발주량 = 내일 예측 판매량 + 안전 재고 − 쓸 수 있는 재고 (0보다 작으면 0). 경매에서 살 양 참고용이며 발주서는 만들지 않습니다.
         <br />
         쓸 수 있는 재고는 소비기한 안 재고에서 출고 전 주문을 뺀 양이라 음수일 수 있고, 그만큼 더 삽니다.

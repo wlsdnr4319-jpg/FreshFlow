@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { cancelOrder, getOrder, getOrders, shipOrder } from '../../api/admin'
-import { fmt, nameOf } from '../../utils/format'
+import { fmt, nameOf, ORDER_BADGE } from '../../utils/format'
 import './OrdersPage.css'
 
 const STATUSES = ['접수', '출고', '취소', '전체']
@@ -126,22 +126,22 @@ function OrdersPage() {
               <td className="num">{o.line_count}종</td>
               <td className="num">{fmt(o.total_amount)}원</td>
               <td>
-                {o.status}
-                {o.short && <span className="warn"> · 재고 부족</span>}
-                {o.shipped_date && ` · ${o.shipped_date}`}
+                <span className={`badge ${ORDER_BADGE[o.status]}`}>{o.status}</span>
+                {o.short && <span className="badge badge-red">재고 부족</span>}
+                {o.shipped_date && <span className="notice"> {o.shipped_date}</span>}
               </td>
               <td>
                 {o.status === '접수' && (
                   <div className="order-actions">
                     <button
                       type="button"
-                      className="btn btn-primary"
+                      className="btn btn-primary btn-sm"
                       disabled={o.short}
                       onClick={() => act(shipOrder, o.order_id, '출고했습니다')}
                     >
                       출고
                     </button>
-                    <button type="button" className="btn" onClick={() => cancel(o.order_id)}>
+                    <button type="button" className="btn btn-danger btn-sm" onClick={() => cancel(o.order_id)}>
                       취소
                     </button>
                   </div>

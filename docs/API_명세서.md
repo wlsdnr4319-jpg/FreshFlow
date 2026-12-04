@@ -45,7 +45,7 @@ Nov 27, 2026 · @김진욱
 
 ## API 목록
 
-API는 45개입니다 (42·43번은 박솔원 명세에서 보충, 44·45번은 RTR). 기능 요구사항 38개가 모두 어느 API에든 들어갑니다. 권한은 공통(로그인한 누구나)·user·admin이고, 담당은 WBS를 따른 제안입니다.
+API는 49개입니다 (42·43번은 박솔원 명세에서 보충, 44·45번은 RTR, 46~49번은 user 계약 내역·문서 받기 2026-12-04). 기능 요구사항 38개가 모두 어느 API에든 들어갑니다. 권한은 공통(로그인한 누구나)·user·admin이고, 담당은 WBS를 따른 제안입니다.
 
 | # | 기능 | 메서드 | URL | 요청 값 | 응답 값 | 권한 | REQ | 담당 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -108,6 +108,10 @@ RTR(REQ-48, 리프레시 토큰 순환) API. 2026-12-01 도입 확정:
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 44 | 토큰 갱신 | POST | `/api/auth/refresh` | 리프레시 토큰 쿠키 | 새 액세스 토큰, 새 리프레시 토큰 쿠키 | 없음 | 48 | 소수민 |
 | 45 | 로그아웃 | POST | `/api/auth/logout` | 리프레시 토큰 쿠키 | 없음 (204) | 없음 | 48 | 소수민 |
+| 46 | 내 계약 목록 | GET | `/api/user/contracts` | 없음 | 확정 계약 목록 | user | 03 | 김진욱 |
+| 47 | 내 계약 상세 | GET | `/api/user/contracts/{contract_id}` | 없음 | 품종별 계약가·기간 중 변경 | user | 03 | 김진욱 |
+| 48 | 주문서 여러 건 PDF | GET | `/api/user/order-pdfs?ids=` | 주문 번호(쉼표) | PDF 파일 | user | 06 | 김진욱 |
+| 49 | 계약서 PDF | GET | `/api/user/contracts/{contract_id}/pdf` | 없음 | PDF 파일 | user | 03 | 김진욱 |
 
 ## 인증·계정·거래처
 
@@ -428,6 +432,44 @@ X-CSRF-Protection: 1
 - user는 `/api/user/orders/{order_id}/cancel`, admin은 `/api/admin/orders/{order_id}/cancel`을 씁니다. 하는 일은 같습니다.
 - `접수`일 때만 취소됩니다. 출고된 주문은 409, 이미 취소된 주문은 200(그대로)입니다.
 - 응답: `{ "order_id": "ORD-20261030-0002", "status": "취소" }`
+
+### 46·47. 내 계약 목록·상세 (2026-12-04)
+
+`GET /api/user/contracts` · `GET /api/user/contracts/{contract_id}`
+
+```json
+// 46
+[ { "contract_id": "CT-20261130-CL001", "start_date": "2026-11-30", "end_date": "2026-12-13",
+    "state": "진행 중", "item_count": 102 } ]
+// 47
+{ "contract_id": "CT-20261130-CL001", "client_name": "거래처A", "start_date": "2026-11-30",
+  "end_date": "2026-12-13", "state": "진행 중", "as_of": "2026-12-10",
+  "items": [ { "item_code": "151", "kind_code": "00", "item_name": "고구마", "kind_name": "밤",
+               "category": "서류", "unit_price": 4200, "is_active": 1,
+               "history": [ { "valid_from": "2026-11-30", "unit_price": 3890, "is_active": 1 },
+                            { "valid_from": "2026-12-03", "unit_price": 4200, "is_active": 1 } ] } ] }
+```
+
+- 확정한 계약만 보여 줍니다 (초안·다른 거래처 계약은 404). 목록은 시작일이 늦은 것부터입니다.
+- `state`: 오늘이 기간 안이면 `진행 중`, 지났으면 `종료`, 시작 전이면 `예정`.
+- `as_of`(계약가 기준일): 진행 중이면 오늘, 끝난 계약은 끝난 날, 예정이면 시작일. 품종마다 `valid_from <= as_of`인 줄 중 가장 늦은 줄이 `unit_price`·`is_active`이고, `history`는 그 품종의 줄 전체(오름차순)입니다. 판매 중단한 품종도 `is_active: 0`으로 들어갑니다.
+- 원가·예측가·완충분·추천가·사유 같은 내부 값은 주지 않습니다. `item_count`는 줄이 있는 품종 수입니다(중단 포함).
+- 시연 데이터의 지난 계약은 머리만 있고 줄이 없어 `items`가 빈 목록입니다.
+
+### 48. 주문서 여러 건 PDF (2026-12-04)
+
+`GET /api/user/order-pdfs?ids=ORD-20261210-0002,ORD-20261209-0002`
+
+- 고른 주문서를 한 PDF로 묶습니다. 주문마다 새 쪽이고, 7번 한 건 PDF와 같은 모양입니다. 순서는 `ids` 순서(중복은 한 번).
+- 최대 50건, 비었거나 넘으면 422 `VALIDATION_ERROR`. 하나라도 다른 거래처 주문이면 404, 취소된 주문이 있으면 409 `ORDER_STATE`(번호를 알려 줌).
+- `/api/user/orders/{order_id}`와 겹치지 않게 `orders` 밖에 둡니다.
+
+### 49. 계약서 PDF (2026-12-04)
+
+`GET /api/user/contracts/{contract_id}/pdf`
+
+- 47번 내용을 PDF로: 계약 번호·거래처·기간·상태·계약가 기준일, 품종별(분류·품종·계약가·비고) 표. 비고에는 판매 중단과 기간 중 변경(`12-03 4,200원`)을 적습니다.
+- 7번과 같이 reportlab과 한글 글꼴(기본 `C:\Windows\Fonts\malgun.ttf`, `ORDER_PDF_FONT`로 바꿈)이 필요합니다. 없으면 503 `PDF_UNAVAILABLE`·`PDF_FONT_UNAVAILABLE`.
 
 ### 22·23. 전체 주문 목록·상세 (admin)
 

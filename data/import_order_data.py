@@ -95,8 +95,14 @@ def load_data():
     order_products = set()
 
     # 한 CSV에 함께 있는 주문 기본 정보와 상세 정보를 분리합니다.
-    for letter in "ABC":
-        for location, row in csv_rows(f"거래처{letter}_주문내역.csv", fields):
+    order_files = sorted(
+        path for path in DATA.glob("*_주문내역.csv") if path.is_file()
+    )
+    require(bool(order_files), f"{DATA}: *_주문내역.csv 파일을 찾을 수 없습니다.")
+    print("읽을 주문 CSV:", ", ".join(path.name for path in order_files))
+
+    for path in order_files:
+        for location, row in csv_rows(path.name, fields):
             cid, oid = row["client_id"], row["order_id"]
             require(cid in clients, f"{location}: 거래처 CSV에 없는 거래처")
             require(row["name"] == clients[cid]["name"], f"{location}: 거래처명 불일치")
@@ -120,8 +126,22 @@ def load_data():
             require(pkey not in product_names or product_names[pkey] == names,
                     f"{location}: 같은 품종의 이름 불일치")
             product_names[pkey] = names
-            require((oid, *pkey) not in order_products, f"{location}: 주문 내 품종 중복")
+            line_key = (oid, line_no)
+            previous = lines.get(line_key)
+
+            if previous is not None:
+                require(
+                    previous == line,
+                    f"{location}: 같은 주문번호·줄번호의 값이 다릅니다: {line_key}",
+                )
+                continue
+
+            require(
+                (oid, *pkey) not in order_products,
+                f"{location}: 주문 내 품종 중복",
+            )
             order_products.add((oid, *pkey))
+            lines[line_key] = line
 
             qty = integer(row["qty"], 2**31 - 1)
             price = integer(row["unit_price"], 2**31 - 1)
@@ -219,7 +239,10 @@ def main():
     try:
         clients, orders, lines, names = load_data()
         print(f"CSV: 거래처 {len(clients):,}, 주문 {len(orders):,}, 상세 {len(lines):,}")
-        require(engine.url.database == "produce_dev", "대상 DB가 produce_dev가 아닙니다")
+        require(
+            engine.url.database in {"produce_dev", "produce_demo_1210"},
+            "대상 DB 이름을 확인하세요.",
+        )
         print(f"대상 DB: {engine.url.host}:{engine.url.port}/{engine.url.database}")
         if args.demo_contracts:
             print("가상 계약 모드: 없는 계약 헤더만 생성, 확정 시각은 시작일 00:00")

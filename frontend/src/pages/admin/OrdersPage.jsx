@@ -190,7 +190,16 @@ function OrdersPage() {
                     <>
                       <td className="num">{fmt(l.stock_qty)}kg</td>
                       <td className="num">{l.short ? <span className="warn">{fmt(l.short_qty)}kg</span> : '-'}</td>
-                      <td>{l.picks.map((p) => `${p.lot_id} (${p.expire_date}까지) ${fmt(p.qty)}kg`).join(', ') || '없음'}</td>
+                      <td>
+                        {l.picks.length === 0
+                          ? '없음'
+                          : l.picks.map((p) => (
+                              // 입고일은 따로 안 와서 입고 번호(LOT-YYYYMMDD-…)에서 MM-DD 를 읽는다
+                              <div key={p.lot_id} title={p.lot_id}>
+                                {p.lot_id.slice(8, 10)}-{p.lot_id.slice(10, 12)} 입고 {fmt(p.qty)}kg (~{p.expire_date.slice(5)})
+                              </div>
+                            ))}
+                      </td>
                     </>
                   )}
                 </tr>

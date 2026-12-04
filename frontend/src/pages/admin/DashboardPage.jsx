@@ -1,11 +1,30 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { getAlerts, getDashboard } from '../../api/admin'
-import { CATEGORIES, fmt, keyOf, nameOf } from '../../utils/format'
+import { getAlerts, getDashboard, getOrders } from '../../api/admin'
+import { useAuth } from '../../auth/AuthContext'
+import { addDays, CATEGORIES, fmt, keyOf, nameOf } from '../../utils/format'
 import { ClientSalesChart, SalesChart } from './DashboardCharts'
 import './DashboardPage.css'
 
 const pct = (rate) => `${(rate * 100).toFixed(1)}%`
+const PRICE_SHOWN = 5 // 시세 이탈은 수익률 낮은 순으로 이만큼만 먼저 보인다
+
+// 기간 첫날: 주별이면 그 주 월요일, 월별이면 그 달 1일 (API 40 period 와 같은 규칙)
+const periodOf = (date, unit) => (unit === 'month' ? `${date.slice(0, 8)}01` : addDays(date, -((new Date(date).getUTCDay() + 6) % 7)))
+
+// 출고 주문 → 거래처별 sales 줄 [{ period, key: client_id, sales_amount }]
+// shortcut: 백엔드가 group=client 를 아직 안 받아서(422) 화면에서 합친다. 백엔드가 되면 getDashboard 한 번으로 바꾼다
+function clientSales(orders, unit) {
+  const sum = new Map()
+  for (const o of orders) {
+    const id = `${periodOf(o.shipped_date, unit)}|${o.client_id}`
+    sum.set(id, (sum.get(id) ?? 0) + o.total_amount)
+  }
+  return [...sum].map(([id, sales_amount]) => {
+    const [period, key] = id.split('|')
+    return { period, key, sales_amount }
+  })
+}
 
 // 하나만 고르는 버튼 묶음 (분류별·거래처별, 주별·월별)
 function Choice({ options, value, onChange }) {
@@ -61,17 +80,23 @@ function DashboardPage() {
   const [alerts, setAlerts] = useState(null)
   const [unit, setUnit] = useState('week')
   const [group, setGroup] = useState('category')
-  const [clientId, setClientId] = useState('') // 분류별일 때만 씀. '' = 거래처 전체
+  const [allPrice, setAllPrice] = useState(false) // 시세 이탈을 다 펼쳤나
+  const { account } = useAuth()
 
   useEffect(() => {
     let ignore = false // 버튼을 빨리 바꿀 때 늦게 온 예전 응답은 버린다
-    getDashboard({ unit, group, clientId: group === 'category' ? clientId : '' }).then((d) => {
-      if (!ignore) setData(d)
+    // 거래처별은 같은 기간(기준일까지 30일, 백엔드 기본값)의 출고 주문으로 sales 를 바꿔 끼운다
+    const to = account.base_date
+    Promise.all([
+      getDashboard({ unit, group: 'category' }),
+      group === 'client' ? getOrders({ from: addDays(to, -29), to, status: '출고' }) : null,
+    ]).then(([d, orders]) => {
+      if (!ignore) setData(orders ? { ...d, sales: clientSales(orders, unit) } : d)
     })
     return () => {
       ignore = true
     }
-  }, [unit, group, clientId])
+  }, [unit, group, account.base_date])
 
   useEffect(() => {
     getAlerts().then(setAlerts)
@@ -80,6 +105,10 @@ function DashboardPage() {
   if (!data || !alerts) return <p>불러오는 중…</p>
 
   const s = data.summary
+  // 시세 이탈은 많이 뜰 수 있어서 수익률 낮은(손해 큰) 순으로 몇 개만 먼저 보인다
+  const prices = alerts.filter((a) => a.type === 'price').sort((a, b) => a.margin_now - b.margin_now)
+  const others = alerts.filter((a) => a.type !== 'price')
+  const shownAlerts = [...others, ...(allPrice ? prices : prices.slice(0, PRICE_SHOWN))]
   // 분류 색은 --chart-1~5, 거래처 색은 --chart-6~ (없는 번호면 회색)
   const series =
     group === 'client'
@@ -105,13 +134,13 @@ function DashboardPage() {
         ))}
       </div>
 
-      <section>
+      <section className="alerts">
         <h2>알림 {alerts.length}개</h2>
         {alerts.length === 0 ? (
           <p className="notice">알림이 없습니다</p>
         ) : (
           <ul className="alert-list">
-            {alerts.map((a, i) => {
+            {shownAlerts.map((a, i) => {
               const v = ALERT_VIEW[a.type](a)
               return (
                 <li key={i}>
@@ -123,6 +152,11 @@ function DashboardPage() {
               )
             })}
           </ul>
+        )}
+        {prices.length > PRICE_SHOWN && (
+          <button type="button" className="btn btn-sm alert-more" onClick={() => setAllPrice(!allPrice)}>
+            {allPrice ? '시세 이탈 접기' : `시세 이탈 ${prices.length - PRICE_SHOWN}건 더 보기`}
+          </button>
         )}
       </section>
 
@@ -137,16 +171,6 @@ function DashboardPage() {
           <div className="chart-head">
             <h2>판매 금액 흐름</h2>
             <Choice options={[['category', '분류별'], ['client', '거래처별']]} value={group} onChange={setGroup} />
-            {group === 'category' && (
-              <select className="input" aria-label="거래처" value={clientId} onChange={(e) => setClientId(e.target.value)}>
-                <option value="">거래처 전체</option>
-                {data.clients.map((c) => (
-                  <option key={c.client_id} value={c.client_id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            )}
             <Choice options={[['week', '주별'], ['month', '월별']]} value={unit} onChange={setUnit} />
           </div>
           <SalesChart sales={data.sales} series={series} />

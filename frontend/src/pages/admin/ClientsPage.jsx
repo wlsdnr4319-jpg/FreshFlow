@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createClient, getClients, resetClientPassword, updateClient } from '../../api/admin'
 import './ClientsPage.css'
 
@@ -30,6 +30,8 @@ function ClientsPage() {
   const [editing, setEditing] = useState(null) // 고치는 중인 { client_id, kind: 'margin' | 'password', value }
   const [form, setForm] = useState(EMPTY_FORM)
   const [message, setMessage] = useState('')
+  const [formError, setFormError] = useState('') // 등록 창 안에 띄우는 실패 문구
+  const dialog = useRef(null)
 
   useEffect(() => {
     getClients().then(setList)
@@ -70,20 +72,35 @@ function ClientsPage() {
     })
   }
 
-  function register(e) {
+  function openRegister() {
+    setForm(EMPTY_FORM)
+    setFormError('')
+    dialog.current.showModal()
+  }
+
+  // 실패하면 창을 닫지 않고 입력값을 그대로 둔 채 창 안에 이유를 보인다
+  async function register(e) {
     e.preventDefault()
-    run(async () => {
+    try {
       const r = await createClient({ ...form, margin_adj: toAdj(form.margin_adj) })
-      setForm(EMPTY_FORM)
-      return `${r.name}(${r.client_id})을 등록했습니다. 계약 초안 ${r.contract_id}를 가격 계약 화면에서 확정해야 주문할 수 있습니다`
-    })
+      dialog.current.close()
+      setMessage(`${r.name}(${r.client_id})을 등록했습니다. 계약 초안 ${r.contract_id}를 가격 계약 화면에서 확정해야 주문할 수 있습니다`)
+      setVersion((v) => v + 1)
+    } catch (err) {
+      setFormError(err.message)
+    }
   }
 
   if (!list) return <p>불러오는 중…</p>
 
   return (
     <div>
-      <p className="notice">수익률 조정은 다음 계약부터 적용됩니다. 아이디는 바꿀 수 없고, 비밀번호는 관리자만 바꿀 수 있습니다.</p>
+      <div className="clients-head">
+        <p className="notice">수익률 조정은 다음 계약부터 적용됩니다. 아이디는 바꿀 수 없고, 비밀번호는 관리자만 바꿀 수 있습니다.</p>
+        <button type="button" className="btn btn-primary" onClick={openRegister}>
+          + 거래처 등록
+        </button>
+      </div>
       {message && (
         <p role="status" className="message">
           {message}
@@ -168,11 +185,16 @@ function ClientsPage() {
         </tbody>
       </table>
 
-      <section className="client-new">
-        <h2>새 거래처 등록</h2>
+      <dialog ref={dialog} className="client-dialog" aria-labelledby="client-dialog-title">
+        <h2 id="client-dialog-title">새 거래처 등록</h2>
         <p className="notice">
           등록하면 아이디가 발급되고, 등록일부터 이번 계약 기간 끝까지의 계약이 초안으로 만들어집니다. 가격 계약 화면에서 확정해야 주문할 수 있습니다.
         </p>
+        {formError && (
+          <p role="alert" className="banner banner-red">
+            {formError}
+          </p>
+        )}
         <form className="client-form" onSubmit={register}>
           {FIELDS.map(([key, label, type]) => (
             <label key={key}>
@@ -188,11 +210,16 @@ function ClientsPage() {
               />
             </label>
           ))}
-          <button type="submit" className="btn btn-primary">
-            거래처 등록
-          </button>
+          <div className="client-dialog-actions">
+            <button type="button" className="btn" onClick={() => dialog.current.close()}>
+              취소
+            </button>
+            <button type="submit" className="btn btn-primary">
+              등록
+            </button>
+          </div>
         </form>
-      </section>
+      </dialog>
     </div>
   )
 }

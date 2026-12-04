@@ -1,3 +1,23 @@
 .order-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
 .order-actions { display: flex; gap: var(--space-1); }
-.order-detail { margin-top: var(--space-4); }
+
+.orders-msg {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.order-inline-row td {
+  padding: var(--space-3);
+  background: var(--color-surface-sub);
+}
+
+.order-inline-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}

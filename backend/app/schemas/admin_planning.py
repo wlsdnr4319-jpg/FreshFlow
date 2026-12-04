@@ -31,6 +31,7 @@ class StockAlert(ProductRef):
 class PriceAlert(ProductRef):
     type: Literal["price"] = "price"
     contract_id: str
+    client_id: str
     client_name: str
     valid_from: date
     unit_price: int
@@ -41,6 +42,7 @@ class PriceAlert(ProductRef):
 class DraftAlert(BaseModel):
     type: Literal["contract"] = "contract"
     contract_id: str
+    client_id: str
     client_name: str
     start_date: date
 

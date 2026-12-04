@@ -7,7 +7,7 @@ import { ClientSalesChart, SalesChart } from './DashboardCharts'
 import './DashboardPage.css'
 
 const pct = (rate) => `${(rate * 100).toFixed(1)}%`
-const PRICE_SHOWN = 5 // 시세 이탈은 수익률 낮은 순으로 이만큼만 먼저 보인다
+const PREVIEW_LIMIT = 5
 
 // 기간 첫날: 주별이면 그 주 월요일, 월별이면 그 달 1일 (API 40 period 와 같은 규칙)
 const periodOf = (date, unit) => (unit === 'month' ? `${date.slice(0, 8)}01` : addDays(date, -((new Date(date).getUTCDay() + 6) % 7)))
@@ -41,10 +41,9 @@ function Choice({ options, value, onChange }) {
   ))
 }
 
-// 알림 종류별 이름·문구·누르면 갈 화면 (화면설계서 SCR-04 2번)
 const ALERT_VIEW = {
   expiry: (a) => ({
-    label: '소비기한 임박',
+    label: `D-${a.days_left}`,
     badge: 'badge-pink',
     text: `${nameOf(a)} ${a.lot_id} · ${a.expire_date}까지 · ${fmt(a.current_qty)}kg`,
     to: `/admin/inventory?item=${keyOf(a)}`,
@@ -58,20 +57,20 @@ const ALERT_VIEW = {
   price: (a) => ({
     label: '시세 이탈',
     badge: 'badge-red',
-    text: `${nameOf(a)} · ${a.client_name} 계약가 ${fmt(a.unit_price)}원, 최근 3일 평균 ${fmt(a.recent3_price)}원 (지금 수익률 ${pct(a.margin_now)})`,
-    to: '/admin/contracts',
+    text: `${nameOf(a)} · ${a.client_name} 계약가 ${fmt(a.unit_price)}원 / 최근 3일 ${fmt(a.recent3_price)}원 (${pct(a.margin_now)})`,
+    to: `/admin/contracts?client=${a.client_id}`,
   }),
   contract: (a) => ({
     label: '계약 초안',
     badge: 'badge-blue',
-    text: `${a.client_name} ${a.start_date}부터 계약 초안이 확정 전입니다`,
-    to: '/admin/contracts',
+    text: `${a.client_name} ${a.start_date}부터 계약 초안 확정 전`,
+    to: `/admin/contracts?client=${a.client_id}`,
   }),
   forecast: (a) => ({
     label: '예측 불가',
     badge: 'badge-gray',
     text: `${a.client_name} 주문 기록 ${a.record_days}일 (28일부터 예측)`,
-    to: '/admin/forecast',
+    to: '/admin/clients',
   }),
 }
 
@@ -80,7 +79,7 @@ function DashboardPage() {
   const [alerts, setAlerts] = useState(null)
   const [unit, setUnit] = useState('week')
   const [group, setGroup] = useState('category')
-  const [allPrice, setAllPrice] = useState(false) // 시세 이탈을 다 펼쳤나
+  const [openGroup, setOpenGroup] = useState(null) // 클릭해서 펼친 알림 유형 키
   const { account } = useAuth()
 
   useEffect(() => {
@@ -105,67 +104,47 @@ function DashboardPage() {
   if (!data || !alerts) return <p>불러오는 중…</p>
 
   const s = data.summary
-  // 시세 이탈은 많이 뜰 수 있어서 수익률 낮은(손해 큰) 순으로 몇 개만 먼저 보인다
-  const prices = alerts.filter((a) => a.type === 'price').sort((a, b) => a.margin_now - b.margin_now)
-  const others = alerts.filter((a) => a.type !== 'price')
-  const shownAlerts = [...others, ...(allPrice ? prices : prices.slice(0, PRICE_SHOWN))]
-  // 분류 색은 --chart-1~5, 거래처 색은 --chart-6~ (없는 번호면 회색)
   const series =
     group === 'client'
       ? data.clients.map((c, i) => ({ key: c.client_id, name: c.name, color: `var(--chart-${i + 6}, var(--color-text-sub))` }))
       : CATEGORIES.slice(1).map((k, i) => ({ key: k, name: k, color: `var(--chart-${i + 1})` }))
+
   const cards = [
-    ['어제 매출', `${fmt(s.yesterday_sales)}원`, `출고 ${s.yesterday_ship_count}건`],
-    ['이번 달 폐기 손실', `${fmt(s.month_discard_loss)}원`, `로트 ${s.month_discard_lots}건`],
-    ['출고 대기 주문', `${s.pending_orders}건`, `재고 부족 ${s.short_orders}건`],
-    ['소비기한 임박 로트', `${s.expiring_lots}건`, '2일 이내'],
+    { title: '어제 매출', value: `${fmt(s.yesterday_sales)}원`, sub: `출고 ${s.yesterday_ship_count}건`, to: '/admin/orders?status=출고' },
+    { title: '이번 달 폐기 손실', value: `${fmt(s.month_discard_loss)}원`, sub: `로트 ${s.month_discard_lots}건`, to: '/admin/inventory?tab=lots' },
+    { title: '출고 대기 주문', value: `${s.pending_orders}건`, sub: `재고 부족 ${s.short_orders}건`, to: '/admin/orders?status=접수' },
+    { title: '소비기한 임박 로트', value: `${s.expiring_lots}건`, sub: '2일 이내', to: '/admin/inventory?filter=expiring' },
   ]
+
+  const stockItems = alerts.filter((a) => a.type === 'stock').sort((a, b) => b.need_qty - a.need_qty)
+  const expiryItems = alerts.filter((a) => a.type === 'expiry').sort((a, b) => a.days_left - b.days_left)
+  const contractItems = [
+    ...alerts.filter((a) => a.type === 'contract'),
+    ...alerts.filter((a) => a.type === 'price').sort((a, b) => a.margin_now - b.margin_now),
+  ]
+  const forecastItems = alerts.filter((a) => a.type === 'forecast')
+
+  const alertGroups = [
+    { key: 'stock', label: '재고 부족', badge: 'badge-amber', items: stockItems },
+    { key: 'expiry', label: '소비기한 임박', badge: 'badge-pink', items: expiryItems },
+    { key: 'contract', label: '시세 이탈·계약 초안', badge: 'badge-red', items: contractItems },
+    { key: 'forecast', label: '예측 불가', badge: 'badge-gray', items: forecastItems },
+  ]
+
+  const activeGroup = alertGroups.find((g) => g.key === openGroup)
 
   return (
     <div>
-
       <div className="cards">
-        {cards.map(([title, value, sub]) => (
-          <section key={title} className="card">
-            <h2>{title}</h2>
-            <p className="card-value">{value}</p>
-            <p className="notice">{sub}</p>
-          </section>
+        {cards.map((c) => (
+          <Link key={c.title} to={c.to} className="card card-link">
+            <h2>{c.title}</h2>
+            <p className="card-value">{c.value}</p>
+            <p className="notice">{c.sub}</p>
+          </Link>
         ))}
       </div>
 
-      <section className="alerts">
-        <h2>알림 {alerts.length}개</h2>
-        {alerts.length === 0 ? (
-          <p className="notice">알림이 없습니다</p>
-        ) : (
-          <ul className="alert-list">
-            {shownAlerts.map((a, i) => {
-              const v = ALERT_VIEW[a.type](a)
-              return (
-                <li key={i}>
-                  <Link to={v.to}>
-                    <span className={`badge ${v.badge}`}>{v.label}</span>
-                    {v.text}
-                  </Link>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-        {prices.length > PRICE_SHOWN && (
-          <button type="button" className="btn btn-sm alert-more" onClick={() => setAllPrice(!allPrice)}>
-            {allPrice ? '시세 이탈 접기' : `시세 이탈 ${prices.length - PRICE_SHOWN}건 더 보기`}
-          </button>
-        )}
-      </section>
-
-      <nav className="shortcuts" aria-label="바로 가기">
-        <Link className="btn" to="/admin/inventory?tab=lots">낙찰 내역 업로드</Link>
-        <Link className="btn" to="/admin/orders">접수 주문 출고</Link>
-        <Link className="btn" to="/admin/contracts">계약 초안 확인</Link>
-        <Link className="btn" to="/admin/forecast">내일 구매량 보기</Link>
-      </nav>
       <div className="charts">
         <section className="card">
           <div className="chart-head">
@@ -180,6 +159,65 @@ function DashboardPage() {
           <ClientSalesChart clients={data.clients} />
         </section>
       </div>
+
+      <section className="alerts card">
+        <div className="alerts-head">
+          <h2>현황 알림 {alerts.length}건</h2>
+          <Link className="btn btn-sm" to="/admin">
+            홈에서 처리하기 →
+          </Link>
+        </div>
+
+        <div className="alert-summary-grid">
+          {alertGroups.map((g) => {
+            const isOpen = openGroup === g.key
+            return (
+              <button
+                key={g.key}
+                type="button"
+                className={`alert-chip ${isOpen ? 'is-open' : ''}`}
+                aria-expanded={isOpen}
+                onClick={() => setOpenGroup(isOpen ? null : g.key)}
+              >
+                <span className={`badge ${g.badge}`}>{g.label}</span>
+                <strong>{g.items.length}건</strong>
+              </button>
+            )
+          })}
+        </div>
+
+        {activeGroup && (
+          <div className="alert-preview">
+            {activeGroup.items.length === 0 ? (
+              <p className="notice">{activeGroup.label} 알림이 없습니다.</p>
+            ) : (
+              <>
+                <ul className="alert-list">
+                  {activeGroup.items.slice(0, PREVIEW_LIMIT).map((a, i) => {
+                    const v = ALERT_VIEW[a.type](a)
+                    return (
+                      <li key={i}>
+                        <Link to={v.to}>
+                          <span className={`badge ${v.badge}`}>{v.label}</span>
+                          {v.text}
+                        </Link>
+                      </li>
+                    )
+                  })}
+                </ul>
+                {activeGroup.items.length > PREVIEW_LIMIT && (
+                  <p className="notice">
+                    외 {activeGroup.items.length - PREVIEW_LIMIT}건이 더 있습니다.{' '}
+                    <Link className="link-btn" to="/admin">
+                      홈에서 전체 보기
+                    </Link>
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </section>
     </div>
   )
 }

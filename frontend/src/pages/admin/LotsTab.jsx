@@ -1,44 +1,54 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '../../auth/AuthContext'
 import { addDays, fmt, nameOf } from '../../utils/format'
-import { getLots, updateLotExpire, uploadLots } from '../../api/admin'
+import { getLots, uploadLots } from '../../api/admin'
+
+const DAYS = ['일', '월', '화', '수', '목', '금', '토']
+const weekday = (date) => DAYS[new Date(date).getUTCDay()]
+const daysLeft = (expireDate, baseDate) => Math.round((new Date(expireDate) - new Date(baseDate)) / 86400000)
 
 function LotsTab() {
   const { account } = useAuth()
-  const [from, setFrom] = useState(() => addDays(account.base_date, -29)) // 기준 날짜 앞 30일
-  const [to, setTo] = useState(account.base_date)
+  const today = account.base_date
+  const [draftFrom, setDraftFrom] = useState(() => addDays(today, -29))
+  const [draftTo, setDraftTo] = useState(today)
+  const [queryFrom, setQueryFrom] = useState(() => addDays(today, -29))
+  const [queryTo, setQueryTo] = useState(today)
   const [remaining, setRemaining] = useState(true)
-  const [version, setVersion] = useState(0) // 고치거나 올린 뒤 1 올려서 목록을 다시 받는다
+  const [selectedDate, setSelectedDate] = useState('') // '' = 전체 날짜
+  const [sortOrder, setSortOrder] = useState('desc') // 'desc' 최신순 | 'asc' 오래된순
+  const [openDates, setOpenDates] = useState(() => new Set()) // 기본은 모두 접힌 상태
+  const [version, setVersion] = useState(0) // 올린 뒤 1 올려서 목록을 다시 받는다
   const [lots, setLots] = useState(null)
-  const [editing, setEditing] = useState(null) // 고치는 중인 { lot_id, expire_date }
-  const [error, setError] = useState('')
   const [file, setFile] = useState(null)
   const [upload, setUpload] = useState(null) // 올린 결과 { ok, message, errors }
 
   useEffect(() => {
     let ignore = false // 필터를 빨리 바꿀 때 늦게 온 예전 응답은 버린다
-    getLots({ from, to, remaining }).then((data) => {
+    getLots({ from: queryFrom, to: queryTo, remaining }).then((data) => {
       if (!ignore) setLots(data)
     })
     return () => {
       ignore = true
     }
-  }, [from, to, remaining, version])
+  }, [queryFrom, queryTo, remaining, version])
 
-  function startEdit(lot) {
-    setError('')
-    setEditing({ lot_id: lot.lot_id, expire_date: lot.expire_date })
+  function applyRange(from, to) {
+    setDraftFrom(from)
+    setDraftTo(to)
+    setQueryFrom(from)
+    setQueryTo(to)
+    setSelectedDate('')
+    setOpenDates(new Set())
   }
 
-  async function saveExpire() {
-    setError('')
-    try {
-      await updateLotExpire(editing.lot_id, editing.expire_date)
-      setEditing(null)
-      setVersion((v) => v + 1)
-    } catch (e) {
-      setError(e.message)
-    }
+  function submitQuery(e) {
+    e.preventDefault()
+    if (!draftFrom || !draftTo || draftFrom > draftTo) return
+    setQueryFrom(draftFrom)
+    setQueryTo(draftTo)
+    setSelectedDate('')
+    setOpenDates(new Set())
   }
 
   async function uploadCsv(e) {
@@ -46,7 +56,7 @@ function LotsTab() {
     const form = e.currentTarget // await 뒤에는 currentTarget 이 비어서 미리 잡아 둔다
     setUpload(null)
     try {
-    let res
+      let res
       try {
         res = await uploadLots(file)
       } catch (err) {
@@ -61,17 +71,45 @@ function LotsTab() {
       setUpload({ ok: true, message: `${res.saved}건 입고했습니다`, errors: [] })
       setFile(null)
       form.reset() // 파일 칸 비우기
+      setOpenDates(new Set())
       setVersion((v) => v + 1)
     } catch (err) {
       setUpload({ ok: false, message: err.message, errors: err.errors ?? [] })
     }
   }
 
-
   if (!lots) return <p>불러오는 중…</p>
 
+  // 실제 입고된 날짜별 그룹 만들기
+  const groupMap = new Map()
+  for (const l of lots) {
+    if (!groupMap.has(l.auction_date)) groupMap.set(l.auction_date, [])
+    groupMap.get(l.auction_date).push(l)
+  }
+
+  const allDates = [...groupMap.keys()].sort((a, b) => (sortOrder === 'desc' ? b.localeCompare(a) : a.localeCompare(b)))
+  const effectiveDate = allDates.includes(selectedDate) ? selectedDate : ''
+  const visibleDates = effectiveDate ? [effectiveDate] : allDates
+
+  const isGroupOpen = (d) => (effectiveDate ? true : openDates.has(d))
+
+  function toggleGroup(d) {
+    setOpenDates((prev) => {
+      const next = new Set(prev)
+      if (next.has(d)) next.delete(d)
+      else next.add(d)
+      return next
+    })
+  }
+
+  const presets = [
+    ['오늘', today, today],
+    ['7일', addDays(today, -6), today],
+    ['30일', addDays(today, -29), today],
+  ]
+
   return (
-    <div>
+    <div className="lots-tab">
       <form className="inventory-filters" onSubmit={uploadCsv}>
         <label>
           낙찰 내역 CSV{' '}
@@ -97,80 +135,185 @@ function LotsTab() {
           )}
         </div>
       )}
-      <div className="inventory-filters">
-        <label>
-          입고일 <input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+
+      <form className="lot-query-bar" onSubmit={submitQuery}>
+        <div className="lot-presets" role="group" aria-label="빠른 기간">
+          {presets.map(([label, f, t]) => {
+            const active = queryFrom === f && queryTo === t
+            return (
+              <button
+                key={label}
+                type="button"
+                className={active ? 'btn btn-primary btn-sm' : 'btn btn-sm'}
+                aria-pressed={active}
+                onClick={() => applyRange(f, t)}
+              >
+                {label}
+              </button>
+            )
+          })}
+        </div>
+
+        <label className="lot-date-range">
+          기간
+          <input
+            className="input"
+            type="date"
+            aria-label="조회 시작일"
+            value={draftFrom}
+            max={draftTo}
+            onChange={(e) => setDraftFrom(e.target.value)}
+          />
+          <span>~</span>
+          <input
+            className="input"
+            type="date"
+            aria-label="조회 종료일"
+            value={draftTo}
+            min={draftFrom}
+            onChange={(e) => setDraftTo(e.target.value)}
+          />
         </label>
-        ~
-        <input className="input" type="date" aria-label="입고일 끝" value={to} onChange={(e) => setTo(e.target.value)} />
-        <label>
+
+        <button
+          type="submit"
+          className="btn btn-primary"
+          disabled={!draftFrom || !draftTo || draftFrom > draftTo}
+        >
+          조회
+        </button>
+
+        <label className="lot-remaining-check">
           <input type="checkbox" checked={remaining} onChange={(e) => setRemaining(e.target.checked)} /> 남은 것만
         </label>
-      </div>
 
-      {error && <p role="alert" className="warn">{error}</p>}
-
-      <table className="table">
-        <thead>
-          <tr>
-            <th>로트</th>
-            <th>품종</th>
-            <th>입고일</th>
-            <th className="num">낙찰가(원/kg)</th>
-            <th className="num">입고량(kg)</th>
-            <th className="num">잔량(kg)</th>
-            <th>소비기한</th>
-            <th>폐기</th>
-          </tr>
-        </thead>
-        <tbody>
-          {lots.map((l) => (
-            <tr key={l.lot_id}>
-              <td>{l.lot_id}</td>
-              <td>{nameOf(l)}</td>
-              <td>{l.auction_date}</td>
-              <td className="num">{fmt(l.in_price)}</td>
-              <td className="num">{fmt(l.in_qty)}</td>
-              <td className="num">{fmt(l.current_qty)}</td>
-              <td>
-                {editing?.lot_id === l.lot_id ? (
-                  <span className="lot-edit">
-                    <input
-                      className="input"
-                      type="date"
-                      aria-label="새 소비기한"
-                      min={l.auction_date}
-                      value={editing.expire_date}
-                      onChange={(e) => setEditing({ ...editing, expire_date: e.target.value })}
-                    />
-                    <button type="button" className="btn btn-primary btn-sm" disabled={!editing.expire_date} onClick={saveExpire}>
-                      저장
-                    </button>
-                    <button type="button" className="btn btn-sm" onClick={() => setEditing(null)}>
-                      취소
-                    </button>
-                  </span>
-                ) : (
-                  <>
-                    {l.expire_date}{' '}
-                    {l.discarded_qty === 0 && (
-                      <button type="button" className="link-btn" onClick={() => startEdit(l)}>
-                        고치기
-                      </button>
-                    )}
-                  </>
-                )}
-              </td>
-              <td>{l.discarded_qty > 0 ? <><span className="badge badge-gray">{fmt(l.discarded_qty)}kg 폐기</span> {l.discarded_date}</> : '-'}</td>
-            </tr>
+        <select
+          className="input lot-date-select"
+          aria-label="입고된 날짜 선택"
+          value={effectiveDate}
+          onChange={(e) => setSelectedDate(e.target.value)}
+        >
+          <option value="">전체 날짜 ({allDates.length}일 · {lots.length}건)</option>
+          {allDates.map((d) => (
+            <option key={d} value={d}>
+              {d} ({weekday(d)}) · {groupMap.get(d).length}건
+            </option>
           ))}
-          {lots.length === 0 && (
-            <tr>
-              <td colSpan="8">맞는 입고 건이 없습니다</td>
-            </tr>
-          )}
-        </tbody>
-      </table>
+        </select>
+      </form>
+
+      {allDates.length > 0 && (
+        <div className="lot-group-controls">
+          <span className="notice">입고 날짜별로 묶어 보여줍니다. 날짜를 누르면 펼쳐집니다.</span>
+          <div className="lot-group-btns">
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setSortOrder((s) => (s === 'desc' ? 'asc' : 'desc'))}
+            >
+              {sortOrder === 'desc' ? '최신순 ↓' : '오래된순 ↑'}
+            </button>
+            {!effectiveDate && (
+              <>
+                <button type="button" className="btn btn-sm" onClick={() => setOpenDates(new Set(visibleDates))}>
+                  모두 펼치기
+                </button>
+                <button type="button" className="btn btn-sm" onClick={() => setOpenDates(new Set())}>
+                  모두 접기
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {visibleDates.length === 0 ? (
+        <p className="lot-empty">해당 기간에 맞는 입고 건이 없습니다</p>
+      ) : (
+        <div className="lot-groups">
+          {visibleDates.map((d) => {
+            const items = groupMap.get(d)
+            const totalIn = items.reduce((s, l) => s + l.in_qty, 0)
+            const totalRem = items.reduce((s, l) => s + l.current_qty, 0)
+            const expiringCount = items.filter((l) => {
+              if (l.current_qty <= 0 || l.discarded_qty > 0) return false
+              const left = daysLeft(l.expire_date, today)
+              return left >= 0 && left <= 2
+            }).length
+            const open = isGroupOpen(d)
+            return (
+              <section key={d} className="lot-group">
+                <button
+                  type="button"
+                  className="lot-group-head"
+                  aria-expanded={open}
+                  onClick={() => toggleGroup(d)}
+                >
+                  <span className="lot-group-title">
+                    <span className="lot-group-arrow">{open ? '▾' : '▸'}</span>
+                    <strong>
+                      {d} ({weekday(d)})
+                    </strong>
+                    <span className="badge badge-gray">{items.length}건</span>
+                    {expiringCount > 0 && <span className="badge badge-pink">임박 {expiringCount}건</span>}
+                  </span>
+                  <span className="lot-group-meta notice">
+                    입고 {fmt(totalIn)}kg · 잔량 {fmt(totalRem)}kg
+                  </span>
+                </button>
+                {open && (
+                  <div className="lot-group-body">
+                    <table className="table">
+                      <thead>
+                        <tr>
+                          <th>품종</th>
+                          <th className="num">낙찰가(원/kg)</th>
+                          <th className="num">입고량(kg)</th>
+                          <th className="num">잔량(kg)</th>
+                          <th>소비기한</th>
+                          <th>폐기</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {items.map((l) => {
+                          const left = daysLeft(l.expire_date, today)
+                          const isExpiring = l.current_qty > 0 && l.discarded_qty === 0 && left >= 0 && left <= 2
+                          return (
+                            <tr key={l.lot_id} title={l.lot_id}>
+                              <td>{nameOf(l)}</td>
+                              <td className="num">{fmt(l.in_price)}원</td>
+                              <td className="num">{fmt(l.in_qty)}kg</td>
+                              <td className="num">{fmt(l.current_qty)}kg</td>
+                              <td>
+                                {l.expire_date}
+                                {isExpiring && (
+                                  <>
+                                    {' '}
+                                    <span className="badge badge-pink">임박 D-{left}</span>
+                                  </>
+                                )}
+                              </td>
+                              <td>
+                                {l.discarded_qty > 0 ? (
+                                  <>
+                                    <span className="badge badge-gray">{fmt(l.discarded_qty)}kg 폐기</span> {l.discarded_date}
+                                  </>
+                                ) : (
+                                  '-'
+                                )}
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }

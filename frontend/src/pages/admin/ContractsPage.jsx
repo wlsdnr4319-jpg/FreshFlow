@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { addToAllContracts, changeContract, getCandidates, getPriceHistory, confirmContract, getClients, getContract, getContracts, updateDraftLines } from '../../api/admin'
 import { useAuth } from '../../auth/AuthContext'
 import { fmt, keyOf, nameOf } from '../../utils/format'
@@ -17,8 +18,8 @@ function LineTable({ contract, action, onPick }) {
       <thead>
         <tr>
           <th>품종</th>
-          <th className="num">P7</th>
-          <th className="num">P̂2</th>
+          <th className="num" title="최근 7일 평균 경락가">최근 7일가(P7)</th>
+          <th className="num" title="2주차 예측 도매가">2주차 예측가(P̂2)</th>
           <th className="num">완충분</th>
           <th className="num">기준원가</th>
           <th className="num">추천가</th>
@@ -95,8 +96,8 @@ function CandidatePanel({ title, list, action, onClose, children }) {
         <thead>
           <tr>
             <th>품종</th>
-            <th className="num">P7</th>
-            <th className="num">P̂2</th>
+            <th className="num" title="최근 7일 평균 경락가">최근 7일가(P7)</th>
+            <th className="num" title="2주차 예측 도매가">2주차 예측가(P̂2)</th>
             <th className="num">완충분</th>
             <th className="num">추천가</th>
             <th>처리</th>
@@ -133,23 +134,29 @@ function CandidatePanel({ title, list, action, onClose, children }) {
 
 function ContractsPage() {
   const { account } = useAuth()
+  const [params] = useSearchParams()
   const today = account.base_date // 기준 날짜 (API 41)
   const [clients, setClients] = useState(null)
   const [clientId, setClientId] = useState('')
   const [current, setCurrent] = useState(null) // 지금 확정 계약 상세 (없으면 null)
   const [next, setNext] = useState(null) // 다음 기간 계약 상세 (초안 또는 확정, 없으면 null)
   const [editing, setEditing] = useState(null) // 계약가를 고치는 줄 { key, value }
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState(null) // { ok: boolean, text: string }
   const [version, setVersion] = useState(0) // 처리 뒤 올려서 계약을 다시 받는다
   const [candidates, setCandidates] = useState(null) // 추가 후보 { contractId, list, reason }, null = 닫힘
   const [history, setHistory] = useState(null) // 경락가 이력 { line, data }, null = 닫힘
 
   useEffect(() => {
+    const targetClient = params.get('client')
     getClients().then((list) => {
       setClients(list)
-      setClientId((id) => id || list[0]?.client_id || '')
+      setClientId((id) => {
+        if (id) return id
+        if (targetClient && list.some((c) => c.client_id === targetClient)) return targetClient
+        return list[0]?.client_id || ''
+      })
     })
-  }, [])
+  }, [params])
 
   useEffect(() => {
     if (!clientId) return
@@ -167,13 +174,13 @@ function ContractsPage() {
     }
   }, [clientId, today, version])
 
-    // 처리 공통: task 가 돌려준 문구를 띄운다. 실패하면 입력칸을 그대로 둔다
+  // 처리 공통: task 가 돌려준 문구를 띄운다. 실패하면 입력칸을 그대로 둔다
   async function run(task) {
     try {
-      setMessage(await task())
+      setMessage({ ok: true, text: await task() })
       setEditing(null)
     } catch (e) {
-      setMessage(e.message)
+      setMessage({ ok: false, text: e.message })
     }
     setVersion((v) => v + 1)
   }
@@ -373,7 +380,7 @@ function ContractsPage() {
         <select className="input" aria-label="거래처" value={clientId} onChange={(e) => {
             setClientId(e.target.value)
             setEditing(null)
-            setMessage('')
+            setMessage(null)
             setCandidates(null)
             setHistory(null)
           }}>
@@ -391,14 +398,20 @@ function ContractsPage() {
         )}
       </div>
 
-      <p className="banner banner-blue">
-        추천가 = MAX((P7 + P̂2 × (1 + 완충분)) ÷ 2 × (1 + 수익률), MAX(P7, P̂2) × 1.1)를 10원 단위로 반올림합니다. 모델을 쓰지 않는 품종은 P̂2 자리에 P7을 씁니다.
-      </p>
+      <details className="contract-formula">
+        <summary>추천가 계산 기준 보기</summary>
+        <p className="banner banner-blue">
+          추천가 = MAX((P7 + P̂2 × (1 + 완충분)) ÷ 2 × (1 + 수익률), MAX(P7, P̂2) × 1.1)를 10원 단위로 반올림합니다. 모델을 쓰지 않는 품종은 P̂2 자리에 P7을 씁니다.
+        </p>
+      </details>
 
       {message && (
-        <p role="status" className="message">
-          {message}
-        </p>
+        <div role={message.ok ? 'status' : 'alert'} className={`banner contracts-msg ${message.ok ? 'banner-blue' : 'banner-red'}`}>
+          <span>{message.text}</span>
+          <button type="button" className="btn btn-sm" onClick={() => setMessage(null)}>
+            닫기
+          </button>
+        </div>
       )}
       {history && <PriceHistoryChart line={history.line} data={history.data} onClose={() => setHistory(null)} />}
 

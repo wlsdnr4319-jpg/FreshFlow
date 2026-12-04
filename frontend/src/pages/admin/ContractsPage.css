@@ -1,4 +1,8 @@
 .contract-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
+.contract-formula { margin-bottom: var(--space-3); padding: 8px 12px; border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface); font-size: var(--text-sm); color: var(--color-text-sub); }
+.contract-formula summary { cursor: pointer; font-weight: 600; }
+.contract-formula .banner { margin: var(--space-2) 0 0; }
+.contracts-msg { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
 .contract-section { margin-top: var(--space-4); }
 .contract-section h2 { display: flex; align-items: baseline; gap: var(--space-2); font-size: 16px; }
 .contract-log { margin-top: var(--space-2); font-size: var(--text-sm); }

@@ -1,1 +1,123 @@
-# semi
+# FreshFlow
+
+채소·과일 유통업체 재고·발주 관리 시스템 (세미프로젝트). 백엔드 FastAPI + MySQL, 프론트 React(Vite).
+
+## 내 PC 에서 실행하기
+
+시연 데이터(`data_demo/`, 기준일 2026-12-10)로 DB 를 만들고, 백엔드와 프론트를 띄워 관리자·거래처 화면을 모두 써 볼 수 있습니다.
+명령은 Windows PowerShell 기준이고, 모두 **FreshFlow 폴더**에서 시작합니다.
+
+### 0. 준비물
+
+| 프로그램 | 버전 | 확인 명령 |
+| --- | --- | --- |
+| Python | 3.12 이상 | `python --version` |
+| Node.js | 20 이상 | `node -v` |
+| MySQL | 8.0 | MySQL 서버가 켜져 있고 root 비밀번호를 알아야 합니다 |
+
+### 1. 백엔드 설치
+
+```powershell
+python -m venv backend\.venv
+backend\.venv\Scripts\python -m pip install -r backend\requirements.txt
+```
+
+### 2. `.env` 만들기
+
+```powershell
+Copy-Item backend\app\.env.example backend\app\.env
+backend\.venv\Scripts\python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+`backend\app\.env` 를 열어 아래 값을 바꿉니다. 나머지는 그대로 둡니다.
+
+```ini
+DB_PORT=3306                  # 내 MySQL 포트
+DB_NAME=produce_demo_1210     # 시연 데이터 DB
+DB_PASSWORD=내 MySQL root 비밀번호
+JWT_SECRET_KEY=위 명령이 출력한 64글자
+RTR_ENV=local
+RTR_ALLOWED_ORIGINS=http://localhost:5173
+```
+
+`.env` 는 git 에 올라가지 않습니다. 비밀번호·키를 채팅이나 커밋에 붙여 넣지 마세요.
+
+### 3. DB 만들기 (처음 한 번)
+
+```powershell
+backend\.venv\Scripts\python dev_db\build_demo_db.py
+```
+
+`.env` 의 `DB_NAME` 으로 DB 를 새로 만들고 시연 데이터를 넣습니다. 1~2분 걸립니다.
+마지막 줄이 `끝. produce_demo_1210 준비 완료` 면 성공입니다.
+
+- 들어가는 것: 품종 135, 경락가 약 15만 행, 거래처 4곳(A·B·C·D), 주문 2,898건, 입고 건, 일별 판매·폐기, 지금 기간 확정 계약, 임시 예측값
+- 이미 같은 이름의 DB 가 있으면 아무것도 하지 않고 멈춥니다 (아래 '처음부터 다시').
+
+### 4. 백엔드 실행 (터미널 1)
+
+```powershell
+cd backend
+.venv\Scripts\python -m uvicorn app.main:app --port 8000
+```
+
+http://localhost:8000/docs 가 열리면 됩니다.
+
+### 5. 프론트 실행 (터미널 2)
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+http://localhost:5173 을 엽니다. 프론트는 `/api` 요청을 8000 번 백엔드로 넘기므로 백엔드가 켜져 있어야 합니다.
+
+### 6. 로그인 계정
+
+비밀번호는 모두 `pass1234` 입니다.
+
+| 아이디 | 역할 | 비고 |
+| --- | --- | --- |
+| `admin` | 관리자 | 대시보드·재고·주문·계약·예측·거래처·설정 |
+| `client_a` | 거래처A | 주문 기록 많음 |
+| `client_b` | 거래처B | 주문 기록 가장 많음 |
+| `client_c` | 거래처C | 12-07 새로 등록, 주문 기록 없음 (예측 불가 알림) |
+| `client_d` | 거래처D | |
+
+## 알아 둘 점
+
+- **기준 날짜는 2026-12-10** 입니다. 화면의 '오늘'은 이 날짜이고, 그 뒤 데이터는 읽지 않습니다.
+- **계약가·예측값은 임시값**입니다. 모델 결과가 아직 없어서, 계약가는 최근 7일 평균 경락가에 수익률을 붙여 계산했고 예측은 최근 평균으로 채웠습니다 (`model_version = dev-naive-p7`).
+- **화면에서 한 일은 DB 에 그대로 남습니다** (출고, 취소, 거래처 등록, 계약 수정 등). 처음 상태로 돌리려면 아래처럼 다시 만듭니다.
+- 백엔드에 아직 없는 기능: 기준 날짜 옮기기(설정 화면 '하루 넘기기'는 404), 주문서 PDF, 과거 주문 업로드. 대시보드 '거래처별' 그래프는 백엔드 대신 화면에서 출고 주문을 합쳐 그립니다.
+
+## 처음부터 다시
+
+MySQL 에서 DB 를 지우고 3번을 다시 합니다.
+
+```sql
+DROP DATABASE produce_demo_1210;
+```
+
+## 자주 막히는 곳
+
+| 증상 | 원인·해결 |
+| --- | --- |
+| `Access denied for user 'root'` | `.env` 의 `DB_PASSWORD`·`DB_PORT` 가 내 MySQL 과 다름 |
+| `Unknown database` | 3번(DB 만들기)을 아직 안 함, 또는 `.env` 의 `DB_NAME` 오타 |
+| 로그인 버튼을 눌러도 403 | `.env` 에 `RTR_ENV=local`, `RTR_ALLOWED_ORIGINS=http://localhost:5173` 가 없음. 고친 뒤 백엔드 다시 실행 |
+| 화면에 '서버 요청이 실패했습니다' | 백엔드(4번)가 꺼져 있음 |
+| `npm` 을 찾을 수 없음 | Node.js 설치 뒤 터미널을 새로 열기 |
+
+## 폴더
+
+| 폴더 | 내용 |
+| --- | --- |
+| `backend/` | FastAPI 서버 |
+| `frontend/` | React 화면 |
+| `data/` | 원본 데이터(기준일 10-30)와 적재 스크립트 |
+| `data_demo/` | 시연 데이터(기준일 12-10) |
+| `dev_db/` | 로컬 DB 를 한 번에 만드는 스크립트 (`build_demo_db.py`) |
+| `ml/` | 가격·판매량 예측 모델 |
+| `docs/` | 요구사항·ERD·API 명세·화면설계서 |

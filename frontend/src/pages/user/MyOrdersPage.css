@@ -1,6 +1,19 @@
-.orders-filters { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--space-3); }
+.my-orders { display: flex; flex-direction: column; gap: var(--space-3); }
+.my-orders .banner { margin: 0; }
+
+.summary-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-3); }
+@media (max-width: 720px) { .summary-cards { grid-template-columns: 1fr; } }
+.summary-card { padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface); }
+.summary-card h2 { margin: 0; font-size: var(--text-sm); font-weight: 400; color: var(--color-text-sub); }
+.summary-value { margin: var(--space-1) 0; font-size: var(--text-lg); font-weight: 700; }
+.summary-card .notice { margin: 0; }
+
+.orders-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .orders-filters label { display: flex; align-items: center; gap: var(--space-2); }
+.orders-status { display: flex; gap: var(--space-1); margin-left: auto; }
 
 .orders-actions .btn + .btn { margin-left: var(--space-2); }
 
-.orders-error { color: var(--color-danger); }
+.orders-open td { background: var(--color-primary-soft); }
+.orders-detail > td { padding: var(--space-3); background: var(--color-surface-sub); }
+.orders-detail .table { margin-bottom: var(--space-2); background: var(--color-surface); }

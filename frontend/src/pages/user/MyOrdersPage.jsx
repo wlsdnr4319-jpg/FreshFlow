@@ -7,6 +7,21 @@ import { addDays, fmt, nameOf, ORDER_BADGE } from '../../utils/format'
 import './MyOrdersPage.css'
 
 const MAX_PDF = 50 // 한 PDF 로 받을 수 있는 주문 수 (API 48)
+
+// 기간 빠른 선택: 기준일로 [시작, 끝] 을 만든다
+const monthStart = (date) => `${date.slice(0, 8)}01`
+const PERIODS = [
+  ['최근 7일', (d) => [addDays(d, -6), d]],
+  ['최근 30일', (d) => [addDays(d, -29), d]],
+  ['이번 달', (d) => [monthStart(d), d]],
+  ['지난달', (d) => [monthStart(addDays(monthStart(d), -1)), addDays(monthStart(d), -1)]],
+  ['최근 3개월', (d) => [addDays(d, -89), d]],
+]
+
+// 엑셀에서 바로 열리게: BOM + 쉼표 구분, 값에 쉼표·따옴표가 있으면 따옴표로 감싼다
+const csvCell = (v) => (/[",\n]/.test(String(v)) ? `"${String(v).replaceAll('"', '""')}"` : String(v))
+const toCsv = (rows) => '﻿' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n')
+
 const STATUSES = [
   ['', '전체'],
   ['접수', '접수'],
@@ -64,6 +79,15 @@ function MyOrdersPage() {
     }
   }
 
+  // 지금 목록(기간·상태 필터 그대로)을 CSV 로
+  function downloadCsv() {
+    const rows = [
+      ['주문번호', '주문일', '상태', '출고일', '품종 수', '금액(원)'],
+      ...orders.map((o) => [o.order_id, o.order_date, o.status, o.shipped_date ?? '', o.line_count, o.total_amount]),
+    ]
+    saveBlob(new Blob([toCsv(rows)], { type: 'text/csv;charset=utf-8' }), `주문내역_${from}_${to}${status ? `_${status}` : ''}.csv`)
+  }
+
   // 고른 주문서를 한 PDF 로 (목록에 보이는 순서대로)
   async function handleBulkPdf() {
     const ids = printable.filter((o) => picked.has(o.order_id)).map((o) => o.order_id)
@@ -111,6 +135,27 @@ function MyOrdersPage() {
         </p>
       )}
 
+      <div className="orders-periods" role="group" aria-label="기간 빠른 선택">
+        {PERIODS.map(([label, range]) => {
+          const [f, t] = range(account.base_date)
+          const on = f === from && t === to
+          return (
+            <button
+              key={label}
+              type="button"
+              className={on ? 'btn btn-sm btn-primary' : 'btn btn-sm'}
+              aria-pressed={on}
+              onClick={() => {
+                setFrom(f)
+                setTo(t)
+              }}
+            >
+              {label}
+            </button>
+          )
+        })}
+      </div>
+
       <div className="orders-filters">
         <label>
           시작일 <input className="input" type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
@@ -134,10 +179,18 @@ function MyOrdersPage() {
       )}
 
       <div className="orders-bulk">
+        {orders && (
+          <span className="notice orders-sum">
+            {orders.length}건 · {fmt(orders.filter((o) => o.status !== '취소').reduce((s, o) => s + o.total_amount, 0))}원 (취소 제외)
+          </span>
+        )}
         <span className="notice">
           {pickedCount ? `${pickedCount}건 선택` : '주문서를 모아 받으려면 왼쪽 칸을 고르세요'}
           {pickedCount > MAX_PDF && ` · 한 번에 ${MAX_PDF}건까지`}
         </span>
+        <button type="button" className="btn btn-sm" disabled={!orders?.length} onClick={downloadCsv}>
+          목록 CSV 받기
+        </button>
         <button type="button" className="btn btn-sm" disabled={!pickedCount} onClick={() => setPicked(new Set())}>
           선택 해제
         </button>

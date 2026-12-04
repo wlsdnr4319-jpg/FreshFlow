@@ -1,20 +1,29 @@
 import { useEffect, useRef, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { createOrder, getContract, getOrder, getOrders } from '../../api/user'
 import { useAuth } from '../../auth/AuthContext'
 import { addDays, CATEGORIES, fmt, keyOf, matchesKorean, nameOf } from '../../utils/format'
 import './OrderPage.css'
 
 const daysBetween = (a, b) => Math.round((new Date(b) - new Date(a)) / 86400000)
+const BIG_QTY = 3 // 평소(최근 4주 평균)의 이 배수 이상이면 오타인지 묻는다
+const draftKey = (accountId, contractId) => `order-draft:${accountId}:${contractId}`
 
-// 최근 4주 주문 → { favorites: Map(품종 키 → 주문 횟수), last: 가장 최근 주문 줄 }
+// 최근 4주 주문 → { favorites: Map(품종 키 → 주문 횟수), usual: Map(품종 키 → 평균 kg), last: 가장 최근 주문, today: 오늘 접수한 주문 }
 // shortcut: 목록 API 에 줄이 없어 주문마다 상세를 부른다 (4주 ≈ 30건). 느려지면 백엔드에 '자주 주문 품종' API 요청
 async function loadHistory(baseDate) {
   const orders = (await getOrders({ from: addDays(baseDate, -27), to: baseDate })).filter((o) => o.status !== '취소')
   const details = await Promise.all(orders.map((o) => getOrder(o.order_id)))
   const favorites = new Map()
-  for (const d of details) for (const l of d.lines) favorites.set(keyOf(l), (favorites.get(keyOf(l)) ?? 0) + 1)
-  return { favorites, last: details[0] ?? null } // 목록은 최근 주문부터 온다
+  const sum = new Map()
+  for (const d of details)
+    for (const l of d.lines) {
+      favorites.set(keyOf(l), (favorites.get(keyOf(l)) ?? 0) + 1)
+      sum.set(keyOf(l), (sum.get(keyOf(l)) ?? 0) + l.qty)
+    }
+  const usual = new Map([...sum].map(([k, total]) => [k, Math.round(total / favorites.get(k))]))
+  const today = orders.filter((o) => o.order_date === baseDate && o.status === '접수')
+  return { favorites, usual, last: details[0] ?? null, today } // 목록은 최근 주문부터 온다
 }
 
 // SCR-02 주문하기: 자주 주문하는 품종(접어 둠)·품종 목록, 오른쪽 주문서 목록, 주문 전 확인 창
@@ -23,7 +32,7 @@ function OrderPage() {
   const { state } = useLocation() // 내 주문에서 '다시 주문'하면 { fill: 주문 줄 }
   const { account } = useAuth()
   const [contract, setContract] = useState(null)
-  const [history, setHistory] = useState({ favorites: new Map(), last: null })
+  const [history, setHistory] = useState({ favorites: new Map(), usual: new Map(), last: null, today: [] })
   const [category, setCategory] = useState('전체')
   const [q, setQ] = useState('')
   const [qty, setQty] = useState({}) // { '151-00': '120' } 입력한 글자 그대로
@@ -40,6 +49,7 @@ function OrderPage() {
         if (ignore) return
         setContract(c)
         if (state?.fill) fill(c, state.fill)
+        else restoreDraft(c)
       })
       .catch((e) => !ignore && setLoadError(e.message))
     loadHistory(account.base_date)
@@ -50,6 +60,26 @@ function OrderPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어올 때 한 번만 (state 는 이동할 때 정해짐)
   }, [account.base_date])
+
+  // 작성 중이던 주문서를 저장해 둔다 (다른 메뉴에 갔다 와도 남게). 주문하면 지운다
+  useEffect(() => {
+    if (!contract?.contract_id) return
+    const key = draftKey(account.account_id, contract.contract_id)
+    const filled = Object.fromEntries(Object.entries(qty).filter(([, v]) => v !== ''))
+    if (Object.keys(filled).length) sessionStorage.setItem(key, JSON.stringify(filled))
+    else sessionStorage.removeItem(key)
+  }, [qty, contract, account.account_id])
+
+  // 저장해 둔 주문서를 되살린다. 그사이 계약에서 빠진 품종은 버린다
+  function restoreDraft(c) {
+    if (!c.contract_id) return
+    const saved = JSON.parse(sessionStorage.getItem(draftKey(account.account_id, c.contract_id)) ?? '{}')
+    const sellable = new Set(c.items.map(keyOf))
+    const kept = Object.fromEntries(Object.entries(saved).filter(([k]) => sellable.has(k)))
+    if (Object.keys(kept).length === 0) return
+    setQty(kept)
+    setNotice(`작성 중이던 주문서 ${Object.keys(kept).length}품종을 불러왔습니다`)
+  }
 
   // 지난 주문 줄로 주문서 목록을 채운다. 지금 계약에 없는(판매 중단 등) 품종은 빼고 알린다
   function fill(c, lines) {
@@ -67,8 +97,13 @@ function OrderPage() {
   if (!contract) return <p>불러오는 중…</p>
   if (!contract.contract_id) return <p className="banner banner-amber">확정된 계약이 없어 주문할 수 없습니다. 담당자에게 문의해 주세요.</p>
 
-  const { favorites, last } = history
+  const { favorites, usual, last, today } = history
   const timesOf = (it) => favorites.get(keyOf(it)) ?? 0
+  // 평소의 BIG_QTY 배 이상이면 몇 배인지, 아니면 0
+  const bigRatio = (it, n) => {
+    const avg = usual.get(keyOf(it))
+    return avg && Number.isInteger(n) && n >= avg * BIG_QTY ? Math.floor(n / avg) : 0
+  }
   const shown = contract.items.filter(
     (it) => (category === '전체' || it.category === category) && matchesKorean(nameOf(it), q),
   )
@@ -98,6 +133,7 @@ function OrderPage() {
     setError('')
     try {
       const r = await createOrder(lines.map(({ it, n }) => ({ item_code: it.item_code, kind_code: it.kind_code, qty: n })))
+      sessionStorage.removeItem(draftKey(account.account_id, contract.contract_id))
       dialog.current.close()
       navigate('/user/orders', { state: { placed: r } })
     } catch (e) {
@@ -114,6 +150,12 @@ function OrderPage() {
         </span>
         <span className="notice">17시 이후 주문은 다음 날 거래 확정·배송됩니다</span>
       </p>
+      {today.length > 0 && (
+        <p className="banner banner-amber">
+          오늘 이미 주문 {today.length}건({fmt(today.reduce((s, o) => s + o.total_amount, 0))}원)을 접수했습니다. 여기서 주문하면 따로 한 건이 더 접수됩니다.{' '}
+          <Link to="/user/orders">접수한 주문 보기</Link>
+        </p>
+      )}
       {notice && (
         <p role="status" className="banner banner-blue">
           {notice}
@@ -132,6 +174,7 @@ function OrderPage() {
                   <tr>
                     <th>품종</th>
                     <th className="num">최근 4주 주문</th>
+                    <th className="num">평소 수량</th>
                     <th className="num">계약가(원/kg)</th>
                     <th className="num">수량(kg)</th>
                   </tr>
@@ -141,6 +184,7 @@ function OrderPage() {
                     <tr key={keyOf(it)} className={qty[keyOf(it)] ? 'order-picked' : undefined}>
                       <td>{nameOf(it)}</td>
                       <td className="num">{timesOf(it)}번</td>
+                      <td className="num notice">{fmt(usual.get(keyOf(it)))}kg</td>
                       <td className="num">{fmt(it.unit_price)}</td>
                       <td className="num">{qtyInput(it, `자주 주문 ${nameOf(it)} 수량`)}</td>
                     </tr>
@@ -206,6 +250,11 @@ function OrderPage() {
                   <span className="cart-name">{nameOf(it)}</span>
                   {qtyInput(it, `주문서 ${nameOf(it)} 수량`)}
                   <span className="cart-amount">{Number.isInteger(n) ? `${fmt(n * it.unit_price)}원` : '-'}</span>
+                  {bigRatio(it, n) > 0 && (
+                    <span className="cart-big warn">
+                      평소({fmt(usual.get(keyOf(it)))}kg)의 {bigRatio(it, n)}배입니다
+                    </span>
+                  )}
                   <button type="button" className="link-btn" aria-label={`${nameOf(it)} 빼기`} onClick={() => setOne(it, '')}>
                     ✕
                   </button>
@@ -248,8 +297,11 @@ function OrderPage() {
           </thead>
           <tbody>
             {lines.map(({ it, n }) => (
-              <tr key={keyOf(it)}>
-                <td>{nameOf(it)}</td>
+              <tr key={keyOf(it)} className={bigRatio(it, n) ? 'order-big' : undefined}>
+                <td>
+                  {nameOf(it)}
+                  {bigRatio(it, n) > 0 && <span className="warn"> · 평소의 {bigRatio(it, n)}배</span>}
+                </td>
                 <td className="num">{fmt(n)}kg</td>
                 <td className="num">{fmt(it.unit_price)}</td>
                 <td className="num">{fmt(n * it.unit_price)}원</td>
@@ -257,6 +309,9 @@ function OrderPage() {
             ))}
           </tbody>
         </table>
+        {lines.some(({ it, n }) => bigRatio(it, n)) && (
+          <p className="banner banner-amber">평소보다 수량이 훨씬 많은 품종이 있습니다. 수량이 맞는지 확인해 주세요.</p>
+        )}
         <p className="cart-total">
           {lines.length}품종 · 총금액 <strong>{fmt(total)}원</strong>
         </p>

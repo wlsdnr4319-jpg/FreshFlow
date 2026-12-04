@@ -1,22 +1,42 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { getContract, getOrder, getOrders } from '../../api/user'
 import { useAuth } from '../../auth/AuthContext'
 import { addDays, fmt, ORDER_BADGE } from '../../utils/format'
 import './HomePage.css'
 
 const RECENT = 5 // 최근 주문 몇 건 보일지
+const MONTHS = 6 // 월별 그래프 개월 수
+const ENDING_DAYS = 3 // 계약이 이만큼 남으면 끝나 간다고 알린다
+const tickStyle = { fill: 'var(--color-text-sub)', fontSize: 12 }
+const won = (n) => (n >= 10000 ? `${fmt(Math.round(n / 10000))}만` : fmt(n))
+
+// 기준일이 든 달부터 거슬러 MONTHS 개월: ['2026-07', …, '2026-12']
+function lastMonths(baseDate) {
+  const [y, m] = baseDate.split('-').map(Number)
+  return Array.from({ length: MONTHS }, (_, i) => {
+    const d = new Date(Date.UTC(y, m - 1 - (MONTHS - 1 - i), 1))
+    return d.toISOString().slice(0, 7)
+  })
+}
 const daysBetween = (a, b) => Math.round((new Date(b) - new Date(a)) / 86400000)
 
-// 홈에 필요한 것을 한 번에: 계약, 이번 달 주문, 출고 전 주문, 최근 30일 주문
+// 홈에 필요한 것을 한 번에: 계약, 최근 6개월 주문(이번 달·월별), 출고 전 주문, 최근 30일 주문
 async function loadHome(baseDate) {
-  const [contract, month, pending, recent] = await Promise.all([
+  const months = lastMonths(baseDate)
+  const [contract, half, pending, recent] = await Promise.all([
     getContract(),
-    getOrders({ from: `${baseDate.slice(0, 8)}01`, to: baseDate }),
+    getOrders({ from: `${months[0]}-01`, to: baseDate }),
     getOrders({ status: '접수' }),
     getOrders({ from: addDays(baseDate, -29), to: baseDate }),
   ])
-  const live = month.filter((o) => o.status !== '취소')
+  const halfLive = half.filter((o) => o.status !== '취소')
+  const live = halfLive.filter((o) => o.order_date.startsWith(baseDate.slice(0, 7)))
+  const monthly = months.map((m) => ({
+    month: `${Number(m.slice(5))}월`,
+    amount: halfLive.filter((o) => o.order_date.startsWith(m)).reduce((sum, o) => sum + o.total_amount, 0),
+  }))
   return {
     contract,
     monthAmount: live.reduce((sum, o) => sum + o.total_amount, 0),
@@ -25,6 +45,7 @@ async function loadHome(baseDate) {
     lastShipped: recent.find((o) => o.status === '출고') ?? null, // 목록은 최근 주문부터
     recent: recent.slice(0, RECENT),
     lastOrderId: recent.find((o) => o.status !== '취소')?.order_id ?? null,
+    monthly,
   }
 }
 
@@ -76,6 +97,12 @@ function HomePage() {
           {error}
         </p>
       )}
+      {contract.contract_id && daysLeft <= ENDING_DAYS && (
+        <p className="banner banner-amber">
+          이번 계약이 {daysLeft > 0 ? `${daysLeft}일 뒤` : '오늘'}({contract.end_date}) 끝납니다. 다음 계약가는 담당자가 확정하면 계약 내역에서 볼 수
+          있습니다. <Link to="/user/contracts">계약 내역</Link>
+        </p>
+      )}
       <section className="home-hero">
         <div>
           <p className="notice">{account.client_name}</p>
@@ -109,6 +136,22 @@ function HomePage() {
           </section>
         ))}
       </div>
+
+      <section className="home-chart">
+        <div className="home-section-head">
+          <h2>월별 주문 금액</h2>
+          <span className="notice">최근 {MONTHS}개월 · 취소 제외 · 이번 달은 기준일까지</span>
+        </div>
+        <ResponsiveContainer width="100%" height={220}>
+          <BarChart data={home.monthly} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+            <CartesianGrid vertical={false} stroke="var(--color-border)" />
+            <XAxis dataKey="month" tick={tickStyle} tickLine={false} axisLine={{ stroke: 'var(--color-border)' }} />
+            <YAxis tickFormatter={won} tick={tickStyle} tickLine={false} axisLine={false} width={56} />
+            <Tooltip formatter={(v) => [`${fmt(v)}원`, '주문 금액']} cursor={{ fill: 'var(--color-surface-sub)' }} />
+            <Bar dataKey="amount" fill="var(--chart-1)" radius={[4, 4, 0, 0]} maxBarSize={48} />
+          </BarChart>
+        </ResponsiveContainer>
+      </section>
 
       <section>
         <div className="home-section-head">

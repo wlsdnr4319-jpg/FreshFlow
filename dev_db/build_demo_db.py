@@ -24,7 +24,21 @@ from app.database import DATABASE_URL, Base, engine  # noqa: E402
 
 DB = engine.url.database
 if not DB or DB == "produce_dev":
-    sys.exit("backend/app/.env 의 DB_NAME 을 시연용 이름(예: produce_demo_1210)으로 바꾸세요. produce_dev 는 data/ 용입니다")
+    import os
+
+    from dotenv import dotenv_values
+
+    env_file = ROOT / "backend" / "app" / ".env"
+    in_file = dotenv_values(env_file).get("DB_NAME") if env_file.exists() else None
+    if not env_file.exists():
+        why = f"{env_file} 파일이 없습니다. 이 위치에 만드세요 (backend\\.env 나 FreshFlow\\.env 는 읽지 않음)"
+    elif in_file != DB:
+        # load_dotenv 는 이미 있는 환경변수를 덮어쓰지 않는다 → 컴퓨터 환경변수가 이김
+        why = (f".env 에는 {in_file!r} 인데 컴퓨터 환경변수 DB_NAME={os.environ.get('DB_NAME')!r} 가 우선합니다. "
+               "Windows '시스템 환경 변수 편집'에서 DB_NAME 을 지우거나, 이번만 $env:DB_NAME='produce_demo_1210' 로 실행하세요")
+    else:
+        why = f"{env_file} 의 DB_NAME 이 {DB!r} 입니다. produce_demo_1210 으로 바꾸고 저장하세요 (produce_dev 는 data/ 용)"
+    sys.exit(why)
 
 # 1. DB·테이블 (collation 이 다르면 auth_session 외래키가 만들어지지 않는다)
 server = create_engine(DATABASE_URL.set(database="mysql"))  # set(database=None) 은 안 바뀜

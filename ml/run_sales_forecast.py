@@ -10,7 +10,6 @@ from sqlalchemy import delete, insert, select
 
 ML_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = ML_DIR.parent
-DATA_DIR = PROJECT_ROOT / "data_demo"
 MODEL_PATH = ML_DIR / "sales_forecast_lgbm.pkl"
 
 sys.path.insert(0, str(PROJECT_ROOT / "backend"))
@@ -18,6 +17,12 @@ sys.path.insert(0, str(PROJECT_ROOT / "backend"))
 from app.database import engine
 from app.models.sales_forecast import SalesForecast
 from app.models.setting import Setting
+
+SOURCE_DIRS = {
+    "produce_dev": PROJECT_ROOT / "data",
+    "produce_demo_1210": PROJECT_ROOT / "data_demo",
+}
+DATA_DIR = SOURCE_DIRS.get(engine.url.database)
 
 
 # 기존 노트북에서 모델 학습에 사용한 명절 특성입니다.
@@ -175,7 +180,9 @@ def main():
     parser.add_argument("--base-date", type=date.fromisoformat, help="기준일 YYYY-MM-DD")
     parser.add_argument("--apply", action="store_true", help="MySQL에 실제 저장")
     args = parser.parse_args()
-
+    if DATA_DIR is None:
+        parser.error("DB_NAME을 produce_dev 또는 produce_demo_1210으로 설정하세요.")
+        
     with engine.connect() as conn:
         configured_date = conn.scalar(select(Setting.base_date).where(Setting.id == 1))
 

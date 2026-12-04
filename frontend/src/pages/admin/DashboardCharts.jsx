@@ -27,7 +27,8 @@ function pivot(sales) {
     row[r.key] = r.sales_amount
     byPeriod.set(r.period, row)
   }
-  return [...byPeriod.values()]
+  // 받은 순서와 상관없이 과거 → 최근 (주문 목록은 최근 것부터 온다)
+  return [...byPeriod.values()].sort((a, b) => a.period.localeCompare(b.period))
 }
 
 // 세로축 눈금을 0·500만·1,000만처럼 딱 떨어지게: 간격은 1·2·5 × 10ⁿ 중 하나

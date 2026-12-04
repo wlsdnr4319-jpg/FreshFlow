@@ -48,6 +48,7 @@ button { cursor: pointer; }
 .input:focus { outline: 2px solid var(--color-primary-soft); border-color: var(--color-primary); }
 
 /* 표 */
+.table-wrap { width: 100%; overflow-x: auto; }
 .table { width: 100%; border-collapse: collapse; background: var(--color-surface); font-size: var(--text-sm); }
 .table th {
   padding: 8px 10px;

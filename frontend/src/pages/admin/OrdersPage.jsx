@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { cancelOrder, getOrder, getOrders, shipOrder } from '../../api/admin'
 import { useAuth } from '../../auth/AuthContext'
-import { addDays, fmt, nameOf, ORDER_BADGE } from '../../utils/format'
+import { addDays, fmt, matchesKorean, nameOf, ORDER_BADGE } from '../../utils/format'
 import './OrdersPage.css'
 
 const STATUSES = ['접수', '출고', '취소', '전체']
@@ -13,22 +13,36 @@ function OrdersPage() {
   const [from, setFrom] = useState(() => addDays(account.base_date, -29)) // 기준 날짜 앞 30일
   const [to, setTo] = useState(account.base_date)
   const [clientId, setClientId] = useState(() => params.get('client') ?? '') // '' = 거래처 전체
+  const [q, setQ] = useState('')
+  const [shortFilter, setShortFilter] = useState('all') // 'all' | 'ready' | 'short'
   const [status, setStatus] = useState(() => {
     const initial = params.get('status')
     return STATUSES.includes(initial) ? initial : '접수'
   })
   const [list, setList] = useState(null)
+  const [loadError, setLoadError] = useState('')
   const [selectedId, setSelectedId] = useState(null) // 누른 주문 번호
   const [detail, setDetail] = useState(null)
   const [detailLoading, setDetailLoading] = useState(false)
+  const [detailError, setDetailError] = useState('')
   const [message, setMessage] = useState(null) // { ok: boolean, text: string }
   const [version, setVersion] = useState(0) // 출고·취소 뒤 올려서 목록·상세를 다시 받는다
 
   useEffect(() => {
+    setFrom(addDays(account.base_date, -29))
+    setTo(account.base_date)
+  }, [account.base_date])
+
+  useEffect(() => {
     let ignore = false // 기간을 빨리 바꿀 때 늦게 온 예전 응답은 버린다
-    getOrders({ from, to }).then((d) => {
-      if (!ignore) setList(d)
-    })
+    setLoadError('')
+    getOrders({ from, to })
+      .then((d) => {
+        if (!ignore) setList(d)
+      })
+      .catch((e) => {
+        if (!ignore) setLoadError(e.message)
+      })
     return () => {
       ignore = true
     }
@@ -38,11 +52,18 @@ function OrdersPage() {
     if (!selectedId) return
     let ignore = false
     setDetailLoading(true)
-    getOrder(selectedId).then((d) => {
-      if (ignore) return
-      setDetail(d)
-      setDetailLoading(false)
-    })
+    setDetailError('')
+    getOrder(selectedId)
+      .then((d) => {
+        if (ignore) return
+        setDetail(d)
+        setDetailLoading(false)
+      })
+      .catch((e) => {
+        if (ignore) return
+        setDetailError(e.message)
+        setDetailLoading(false)
+      })
     return () => {
       ignore = true
     }
@@ -63,23 +84,84 @@ function OrdersPage() {
     if (window.confirm(`${orderId} 주문을 취소할까요? 되돌릴 수 없습니다`)) act(cancelOrder, orderId, '취소했습니다')
   }
 
+  if (loadError && !list) return <p role="alert" className="banner banner-red">주문 목록을 불러오지 못했습니다: {loadError}</p>
   if (!list) return <p>불러오는 중…</p>
 
   // 거래처 고르기 목록은 받은 주문에서 뽑는다
   const clients = [...new Map(list.map((o) => [o.client_id, o.client_name]))]
   const hasSelectedClient = !clientId || clients.some(([id]) => id === clientId)
   const mine = list.filter((o) => !clientId || o.client_id === clientId)
+  const pendingAll = mine.filter((o) => o.status === '접수')
+  const readyPending = pendingAll.filter((o) => !o.short)
+  const shortPending = pendingAll.filter((o) => o.short)
+  const shippedAll = mine.filter((o) => o.status === '출고')
+  const shippedAmt = shippedAll.reduce((sum, o) => sum + o.total_amount, 0)
+  const totalAmt = mine.reduce((sum, o) => sum + o.total_amount, 0)
+
+  const summaryCards = [
+    { key: 'all', targetStatus: '전체', label: '기간 내 전체 주문', value: `${mine.length}건`, sub: `${fmt(totalAmt)}원`, tone: 'all' },
+    { key: 'ready', targetStatus: '접수', label: '출고 가능 (접수)', value: `${readyPending.length}건`, sub: '재고 충분 · 즉시 출고', tone: readyPending.length > 0 ? 'ok' : 'all' },
+    { key: 'short', targetStatus: '접수', label: '재고 부족 보류', value: `${shortPending.length}건`, sub: shortPending.length > 0 ? '입고 필요' : '부족 없음', tone: shortPending.length > 0 ? 'warn' : 'ok' },
+    { key: 'shipped', targetStatus: '출고', label: '출고 완료', value: `${shippedAll.length}건`, sub: `${fmt(shippedAmt)}원`, tone: 'all' },
+  ]
+
   const countOf = (s) => (s === '전체' ? mine.length : mine.filter((o) => o.status === s).length)
-  const shown = mine.filter((o) => status === '전체' || o.status === status)
+  const query = q.trim()
+  const shown = mine.filter((o) => {
+    if (status !== '전체' && o.status !== status) return false
+    if (status === '접수' && shortFilter === 'ready' && o.short) return false
+    if (status === '접수' && shortFilter === 'short' && !o.short) return false
+    if (!query) return true
+    return matchesKorean(`${o.order_id} ${o.client_name}`, query)
+  })
+
+  function setPeriodDays(days) {
+    setTo(account.base_date)
+    setFrom(addDays(account.base_date, -(days - 1)))
+  }
 
   return (
     <div>
-      <div className="order-filters">
-        <label>
-          기간 <input className="input" type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
-        </label>
-        ~
-        <input className="input" type="date" aria-label="기간 끝" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
+      {loadError && <p role="alert" className="banner banner-red">{loadError}</p>}
+
+      <div className="orders-summary">
+        {summaryCards.map((c) => {
+          const isActive =
+            (c.key === 'all' && status === '전체') ||
+            (c.key === 'shipped' && status === '출고') ||
+            (c.key === 'ready' && status === '접수' && shortFilter === 'ready') ||
+            (c.key === 'short' && status === '접수' && shortFilter === 'short')
+          return (
+            <button
+              key={c.key}
+              type="button"
+              className={`orders-summary-card orders-tone-${c.tone} ${isActive ? 'is-active' : ''}`}
+              aria-pressed={isActive}
+              onClick={() => {
+                setStatus(c.targetStatus)
+                setShortFilter(c.key === 'ready' || c.key === 'short' ? (isActive ? 'all' : c.key) : 'all')
+              }}
+            >
+              <span className="orders-summary-label">{c.label}</span>
+              <strong className="orders-summary-value">{c.value}</strong>
+              <span className="notice">{c.sub}</span>
+            </button>
+          )
+        })}
+      </div>
+
+      <div className="admin-order-filters">
+        <div className="order-date-group">
+          <span className="order-date-label">기간</span>
+          <input className="input" type="date" aria-label="기간 시작" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
+          <span>~</span>
+          <input className="input" type="date" aria-label="기간 끝" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
+          {[7, 30, 90].map((d) => (
+            <button key={d} type="button" className="btn btn-sm" onClick={() => setPeriodDays(d)}>
+              {d}일
+            </button>
+          ))}
+        </div>
         <select className="input" aria-label="거래처" value={clientId} onChange={(e) => setClientId(e.target.value)}>
           <option value="">거래처 전체</option>
           {!hasSelectedClient && (
@@ -97,11 +179,22 @@ function OrdersPage() {
             type="button"
             className={s === status ? 'btn btn-primary' : 'btn'}
             aria-pressed={s === status}
-            onClick={() => setStatus(s)}
+            onClick={() => {
+              setStatus(s)
+              if (s !== '접수') setShortFilter('all')
+            }}
           >
             {s} {countOf(s)}
           </button>
         ))}
+        <input
+          className="input order-search"
+          type="search"
+          placeholder="주문번호·거래처 검색 (초성 가능)"
+          aria-label="주문 검색"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
       </div>
 
       <p className="notice">
@@ -117,6 +210,7 @@ function OrdersPage() {
         </div>
       )}
 
+      <div className="table-wrap">
       <table className="table">
         <thead>
           <tr>
@@ -177,7 +271,9 @@ function OrdersPage() {
                 {isSelected && (
                   <tr className="order-inline-row">
                     <td colSpan="7">
-                      {detailLoading || !activeDetail ? (
+                      {detailError ? (
+                        <p role="alert" className="banner banner-red">주문 상세를 불러오지 못했습니다: {detailError}</p>
+                      ) : detailLoading || !activeDetail ? (
                         <p className="notice">주문 상세를 불러오는 중…</p>
                       ) : (
                         <>
@@ -247,6 +343,7 @@ function OrdersPage() {
           )}
         </tbody>
       </table>
+      </div>
     </div>
   )
 }

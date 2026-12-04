@@ -1,6 +1,6 @@
 import argparse
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import joblib
@@ -32,10 +32,10 @@ HOLIDAY_PRE_DAYS = {
 }
 
 
-def read_input_data():
-    order_files = sorted(DATA_DIR.glob("거래처*_주문내역.csv"))
+def read_input_data(data_dir: Path = DATA_DIR):
+    order_files = sorted(data_dir.glob("거래처*_주문내역.csv"))
     if not order_files:
-        raise FileNotFoundError(f"주문 CSV가 없습니다. 위치 {DATA_DIR}")
+        raise FileNotFoundError(f"주문 CSV가 없습니다. 위치 {data_dir}")
 
     orders = pd.concat([
         pd.read_csv(
@@ -47,7 +47,7 @@ def read_input_data():
     ], ignore_index=True)
 
     clients = pd.read_csv(
-        DATA_DIR / "가상_거래처.csv",
+        data_dir / "가상_거래처.csv",
         encoding="utf-8-sig",
         dtype={"client_id": str},
     )
@@ -153,7 +153,7 @@ def predict_sales(orders, clients, base_date, bundle):
     return result[keys + ["pred_qty"]].sort_values(keys), excluded_clients
 
 
-def save_predictions(result, base_date):
+def save_predictions(result, base_date, *, check_setting_date=True):
     table = SalesForecast.__table__
     rows = result.to_dict("records")
 
@@ -162,7 +162,7 @@ def save_predictions(result, base_date):
         current_date = conn.scalar(
             select(Setting.base_date).where(Setting.id == 1).with_for_update()
         )
-        if current_date != base_date:
+        if check_setting_date and current_date != base_date:
             raise ValueError("setting.base_date가 바뀌었습니다. 예측을 다시 실행하세요.")
 
         conn.execute(delete(table).where(table.c.base_date == base_date))
@@ -172,9 +172,41 @@ def save_predictions(result, base_date):
 
 def main():
     parser = argparse.ArgumentParser(description="판매량 7일 예측 및 MySQL 저장")
+    parser.add_argument("--data-dir", choices=["data", "data_demo"], default="data_demo")
     parser.add_argument("--base-date", type=date.fromisoformat, help="기준일 YYYY-MM-DD")
+    parser.add_argument("--from-date", type=date.fromisoformat, help="일괄 적재 시작일 YYYY-MM-DD")
+    parser.add_argument("--to-date", type=date.fromisoformat, help="일괄 적재 종료일 YYYY-MM-DD")
     parser.add_argument("--apply", action="store_true", help="MySQL에 실제 저장")
     args = parser.parse_args()
+
+    if args.from_date or args.to_date:
+        if not (args.from_date and args.to_date):
+            parser.error("--from-date와 --to-date는 함께 지정해야 합니다.")
+        if args.base_date is not None:
+            parser.error("--base-date와 --from-date/--to-date는 동시에 지정할 수 없습니다.")
+        if args.from_date > args.to_date:
+            parser.error("--from-date는 --to-date보다 늦을 수 없습니다.")
+
+        orders, clients = read_input_data(PROJECT_ROOT / args.data_dir)
+        bundle = joblib.load(MODEL_PATH)
+
+        total_rows = 0
+        day_count = 0
+        cur = args.from_date
+        while cur <= args.to_date:
+            result, _ = predict_sales(orders, clients, cur, bundle)
+            if args.apply:
+                save_predictions(result, cur, check_setting_date=False)
+            total_rows += len(result)
+            day_count += 1
+            cur += timedelta(days=1)
+
+        action_label = "저장 완료" if args.apply else "미리보기 완료. 저장하려면 --apply를 사용하세요."
+        print(
+            f"{engine.url.database}.sales_forecast / {args.from_date} ~ {args.to_date} "
+            f"({day_count}일) / 총 {total_rows:,}건 / {action_label}"
+        )
+        return
 
     with engine.connect() as conn:
         configured_date = conn.scalar(select(Setting.base_date).where(Setting.id == 1))
@@ -185,7 +217,7 @@ def main():
     if args.apply and base_date != configured_date:
         parser.error("저장하려면 setting.base_date가 예측 기준일과 같아야 합니다.")
 
-    orders, clients = read_input_data()
+    orders, clients = read_input_data(PROJECT_ROOT / args.data_dir)
     bundle = joblib.load(MODEL_PATH)
     result, excluded_clients = predict_sales(orders, clients, base_date, bundle)
 

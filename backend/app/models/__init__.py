@@ -6,10 +6,13 @@ from app.models.customer_order import CustomerOrder
 from app.models.daily_sales import DailySales
 from app.models.inventory_lot import InventoryLot
 from app.models.order_line import OrderLine
+from app.models.price_alert_check import PriceAlertCheck
 from app.models.price_contract import PriceContract
 from app.models.price_contract_line import PriceContractLine
+from app.models.price_forecast import PriceForecast
 from app.models.product import Product
 from app.models.refresh_token import RefreshToken
+from app.models.sales_forecast import SalesForecast
 from app.models.setting import Setting
 
 __all__ = [
@@ -21,9 +24,12 @@ __all__ = [
     "DailySales",
     "InventoryLot",
     "OrderLine",
+    "PriceAlertCheck",
     "PriceContract",
     "PriceContractLine",
+    "PriceForecast",
     "Product",
     "RefreshToken",
+    "SalesForecast",
     "Setting",
 ]

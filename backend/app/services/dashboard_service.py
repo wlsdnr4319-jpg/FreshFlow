@@ -129,7 +129,7 @@ def get_dashboard(
     from_date: date | None = None,
     to_date: date | None = None,
     unit: Literal["week", "month"] = "week",
-    group: Literal["category", "item"] = "category",
+    group: Literal["category", "item", "client"] = "category",
 ) -> DashboardResponse:
     """Return admin dashboard summary cards, periodic sales, and per-client sales (#40)."""
     today = get_base_date(db)
@@ -145,36 +145,60 @@ def get_dashboard(
 
     summary = _build_summary(db, today)
 
-    daily_rows = db.execute(
-        select(DailySales, Product)
-        .join(
-            Product,
-            (DailySales.item_code == Product.item_code)
-            & (DailySales.kind_code == Product.kind_code),
-        )
-        .where(
-            DailySales.sales_date >= resolved_from,
-            DailySales.sales_date <= effective_to,
-        )
-    ).all()
-
     buckets: dict[tuple[date, str], list[int]] = defaultdict(lambda: [0, 0])
     item_labels: dict[str, tuple[str, str]] = {}
 
-    for daily, product in daily_rows:
-        if unit == "week":
-            period = daily.sales_date - timedelta(days=daily.sales_date.weekday())
-        else:
-            period = daily.sales_date.replace(day=1)
+    if group == "client":
+        shipped_rows = db.execute(
+            select(
+                CustomerOrder.shipped_date,
+                Client.client_id,
+                OrderLine.qty,
+                OrderLine.amount,
+            )
+            .join(Client, Client.client_id == CustomerOrder.client_id)
+            .join(OrderLine, OrderLine.order_id == CustomerOrder.order_id)
+            .where(
+                CustomerOrder.status == "출고",
+                CustomerOrder.shipped_date >= resolved_from,
+                CustomerOrder.shipped_date <= effective_to,
+            )
+        ).all()
+        for shipped_date, client_id, qty, amount in shipped_rows:
+            if unit == "week":
+                period = shipped_date - timedelta(days=shipped_date.weekday())
+            else:
+                period = shipped_date.replace(day=1)
+            buckets[(period, client_id)][0] += int(qty)
+            buckets[(period, client_id)][1] += int(amount)
+    else:
+        daily_rows = db.execute(
+            select(DailySales, Product)
+            .join(
+                Product,
+                (DailySales.item_code == Product.item_code)
+                & (DailySales.kind_code == Product.kind_code),
+            )
+            .where(
+                DailySales.sales_date >= resolved_from,
+                DailySales.sales_date <= effective_to,
+            )
+        ).all()
 
-        if group == "category":
-            key = product.category
-        else:
-            key = f"{product.item_code}-{product.kind_code}"
-            item_labels[key] = (product.item_name, product.kind_name)
+        for daily, product in daily_rows:
+            if unit == "week":
+                period = daily.sales_date - timedelta(days=daily.sales_date.weekday())
+            else:
+                period = daily.sales_date.replace(day=1)
 
-        buckets[(period, key)][0] += int(daily.sold_qty)
-        buckets[(period, key)][1] += int(daily.sales_amount)
+            if group == "category":
+                key = product.category
+            else:
+                key = f"{product.item_code}-{product.kind_code}"
+                item_labels[key] = (product.item_name, product.kind_name)
+
+            buckets[(period, key)][0] += int(daily.sold_qty)
+            buckets[(period, key)][1] += int(daily.sales_amount)
 
     sales: list[DashboardSalesPoint] = []
     for (period, key) in sorted(buckets.keys()):

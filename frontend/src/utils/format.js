@@ -12,3 +12,25 @@ export const addDays = (date, n) => {
 
 // 주문 상태 배지 색 (화면설계서 C-03)
 export const ORDER_BADGE = { 접수: 'badge-amber', 출고: 'badge-green', 취소: 'badge-gray' }
+
+const CHOSUNG = ['ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ']
+
+export function getChosung(text) {
+  let out = ''
+  for (const ch of String(text ?? '')) {
+    const code = ch.charCodeAt(0)
+    if (code >= 0xac00 && code <= 0xd7a3) {
+      out += CHOSUNG[Math.floor((code - 0xac00) / 588)]
+    } else {
+      out += ch
+    }
+  }
+  return out
+}
+
+export function matchesKorean(text, query) {
+  const q = String(query ?? '').trim().toLowerCase()
+  if (!q) return true
+  const target = String(text ?? '').toLowerCase()
+  return target.includes(q) || getChosung(target).includes(q)
+}

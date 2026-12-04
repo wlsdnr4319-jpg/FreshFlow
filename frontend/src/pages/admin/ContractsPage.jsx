@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { addToAllContracts, changeContract, getCandidates, getPriceHistory, confirmContract, getClients, getContract, getContracts, updateDraftLines } from '../../api/admin'
 import { useAuth } from '../../auth/AuthContext'
-import { fmt, keyOf, nameOf } from '../../utils/format'
+import { fmt, keyOf, matchesKorean, nameOf } from '../../utils/format'
 import './ContractsPage.css'
 import PriceHistoryChart from './PriceHistoryChart'
 
@@ -10,61 +10,78 @@ const pct = (rate) => `${Math.round(rate * 1000) / 10}%`
 const won = (n) => (n == null ? '-' : `${fmt(n)}원`)
 const period = (c) => `${c.start_date.slice(5)}~${c.end_date.slice(5)}`
 
+const LINE_FILTERS = [
+  ['all', '전체', () => true],
+  ['predicted', 'P̂2 예측 적용', (l) => l.pred_price != null],
+  ['volatile', '변동 큼', (l) => l.volatile === 1],
+  ['modified', 'admin 수정', (l) => l.unit_price !== l.suggested_price],
+  ['stopped', '판매 중단', (l) => l.is_active === 0],
+]
+
 // 계약 줄 표: 오늘(초안은 시작일) 적용되는 줄만 보여 준다. action 은 줄마다 끝 칸에 넣을 버튼 (3·4단계)
-function LineTable({ contract, action, onPick }) {
-  const lines = contract.lines.filter((l) => l.current)
+function LineTable({ contract, action, onPick, query = '', lineFilter = 'all' }) {
+  const allLines = contract.lines.filter((l) => l.current)
+  const filterFn = (LINE_FILTERS.find(([k]) => k === lineFilter) ?? LINE_FILTERS[0])[2]
+  const lines = allLines.filter((l) => matchesKorean(nameOf(l), query) && filterFn(l))
   return (
-    <table className="table">
-      <thead>
-        <tr>
-          <th>품종</th>
-          <th className="num" title="최근 7일 평균 경락가">최근 7일가(P7)</th>
-          <th className="num" title="2주차 예측 도매가">2주차 예측가(P̂2)</th>
-          <th className="num">완충분</th>
-          <th className="num">기준원가</th>
-          <th className="num">추천가</th>
-          <th className="num">계약가</th>
-          <th>상태·사유</th>
-          {action && <th>처리</th>}
-        </tr>
-      </thead>
-      <tbody>
-        {lines.map((l) => (
-          <tr key={keyOf(l)}>
-            <td>
-              <button type="button" className="link-btn" onClick={() => onPick(l)}>
-                {nameOf(l)}
-              </button>
-            </td>
-            <td className="num">{won(l.recent_price)}</td>
-            <td className="num">{l.pred_price == null ? <span className="notice">P7 대체</span> : won(l.pred_price)}</td>
-            <td className="num">{pct(l.buffer_rate)}</td>
-            <td className="num">{won(l.base_cost)}</td>
-            <td className="num">{won(l.suggested_price)}</td>
-            <td className="num">
-              <strong>{won(l.unit_price)}</strong>
-            </td>
-            <td>
-              {l.is_active === 0 && <span className="badge badge-gray">판매 중단</span>}
-              {l.volatile === 1 && <span className="badge badge-red">변동 큼</span>}
-              {l.unit_price !== l.suggested_price && <span className="badge badge-blue">admin 수정</span>}
-              {l.reason && (
-                <span className="notice">
-                  {' '}
-                  {l.valid_from.slice(5)} {l.reason}
-                </span>
-              )}
-            </td>
-            {action && <td>{action(l)}</td>}
-          </tr>
-        ))}
-        {lines.length === 0 && (
-          <tr>
-            <td colSpan={action ? 9 : 8}>계약 품종이 없습니다</td>
-          </tr>
-        )}
-      </tbody>
-    </table>
+    <div>
+      {(query.trim() !== '' || lineFilter !== 'all') && (
+        <p className="notice">표시 {lines.length} / 전체 {allLines.length}종</p>
+      )}
+      <div className="table-wrap">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>품종</th>
+              <th className="num" title="최근 7일 평균 경락가">최근 7일가(P7)</th>
+              <th className="num" title="2주차 예측 도매가">2주차 예측가(P̂2)</th>
+              <th className="num">완충분</th>
+              <th className="num">기준원가</th>
+              <th className="num">추천가</th>
+              <th className="num">계약가</th>
+              <th>상태·사유</th>
+              {action && <th>처리</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((l) => (
+              <tr key={keyOf(l)}>
+                <td>
+                  <button type="button" className="link-btn" onClick={() => onPick(l)}>
+                    {nameOf(l)}
+                  </button>
+                </td>
+                <td className="num">{won(l.recent_price)}</td>
+                <td className="num">{l.pred_price == null ? <span className="notice">P7 대체</span> : won(l.pred_price)}</td>
+                <td className="num">{pct(l.buffer_rate)}</td>
+                <td className="num">{won(l.base_cost)}</td>
+                <td className="num">{won(l.suggested_price)}</td>
+                <td className="num">
+                  <strong>{won(l.unit_price)}</strong>
+                </td>
+                <td>
+                  {l.is_active === 0 && <span className="badge badge-gray">판매 중단</span>}
+                  {l.volatile === 1 && <span className="badge badge-red">변동 큼</span>}
+                  {l.unit_price !== l.suggested_price && <span className="badge badge-blue">admin 수정</span>}
+                  {l.reason && (
+                    <span className="notice">
+                      {' '}
+                      {l.valid_from.slice(5)} {l.reason}
+                    </span>
+                  )}
+                </td>
+                {action && <td>{action(l)}</td>}
+              </tr>
+            ))}
+            {lines.length === 0 && (
+              <tr>
+                <td colSpan={action ? 9 : 8}>{allLines.length === 0 ? '계약 품종이 없습니다' : '조건에 맞는 품종이 없습니다'}</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
   )
 }
 
@@ -140,35 +157,47 @@ function ContractsPage() {
   const [clientId, setClientId] = useState('')
   const [current, setCurrent] = useState(null) // 지금 확정 계약 상세 (없으면 null)
   const [next, setNext] = useState(null) // 다음 기간 계약 상세 (초안 또는 확정, 없으면 null)
+  const [sectionTab, setSectionTab] = useState('current') // 'current' | 'next'
+  const [q, setQ] = useState('')
+  const [lineFilter, setLineFilter] = useState('all')
   const [editing, setEditing] = useState(null) // 계약가를 고치는 줄 { key, value }
   const [message, setMessage] = useState(null) // { ok: boolean, text: string }
+  const [loadError, setLoadError] = useState('')
   const [version, setVersion] = useState(0) // 처리 뒤 올려서 계약을 다시 받는다
   const [candidates, setCandidates] = useState(null) // 추가 후보 { contractId, list, reason }, null = 닫힘
   const [history, setHistory] = useState(null) // 경락가 이력 { line, data }, null = 닫힘
 
   useEffect(() => {
     const targetClient = params.get('client')
-    getClients().then((list) => {
-      setClients(list)
-      setClientId((id) => {
-        if (id) return id
-        if (targetClient && list.some((c) => c.client_id === targetClient)) return targetClient
-        return list[0]?.client_id || ''
+    getClients()
+      .then((list) => {
+        setClients(list)
+        setClientId((id) => {
+          if (id) return id
+          if (targetClient && list.some((c) => c.client_id === targetClient)) return targetClient
+          return list[0]?.client_id || ''
+        })
       })
-    })
+      .catch((e) => setLoadError(e.message))
   }, [params])
 
   useEffect(() => {
     if (!clientId) return
     let ignore = false // 거래처를 빨리 바꿀 때 늦게 온 예전 응답은 버린다
-    getContracts({ clientId }).then(async (list) => {
-      const cur = list.find((c) => c.status === '확정' && c.start_date <= today && today <= c.end_date)
-      const nxt = list.find((c) => c.start_date > today)
-      const [curDetail, nextDetail] = await Promise.all([cur && getContract(cur.contract_id), nxt && getContract(nxt.contract_id)])
-      if (ignore) return
-      setCurrent(curDetail ?? null)
-      setNext(nextDetail ?? null)
-    })
+    setLoadError('')
+    getContracts({ clientId })
+      .then(async (list) => {
+        const cur = list.find((c) => c.status === '확정' && c.start_date <= today && today <= c.end_date)
+        const nxt = list.find((c) => c.start_date > today)
+        const [curDetail, nextDetail] = await Promise.all([cur && getContract(cur.contract_id), nxt && getContract(nxt.contract_id)])
+        if (ignore) return
+        setCurrent(curDetail ?? null)
+        setNext(nextDetail ?? null)
+        if (!curDetail && nextDetail) setSectionTab('next')
+      })
+      .catch((e) => {
+        if (!ignore) setLoadError(e.message)
+      })
     return () => {
       ignore = true
     }
@@ -372,10 +401,16 @@ function ContractsPage() {
     </button>
   )
 
+  if (loadError && !clients) return <p role="alert" className="banner banner-red">계약 정보를 불러오지 못했습니다: {loadError}</p>
   if (!clients) return <p>불러오는 중…</p>
+
+  const currentCount = current ? current.lines.filter((l) => l.current).length : 0
+  const nextCount = next ? next.lines.filter((l) => l.current).length : 0
 
   return (
     <div>
+      {loadError && <p role="alert" className="banner banner-red">{loadError}</p>}
+
       <div className="contract-head">
         <select className="input" aria-label="거래처" value={clientId} onChange={(e) => {
             setClientId(e.target.value)
@@ -398,6 +433,47 @@ function ContractsPage() {
         )}
       </div>
 
+      <div className="contract-tabs" role="tablist" aria-label="계약 기간 구분">
+        <button
+          type="button"
+          className={sectionTab === 'current' ? 'tab is-active' : 'tab'}
+          aria-pressed={sectionTab === 'current'}
+          onClick={() => setSectionTab('current')}
+        >
+          지금 확정 계약 ({currentCount}종)
+        </button>
+        <button
+          type="button"
+          className={sectionTab === 'next' ? 'tab is-active' : 'tab'}
+          aria-pressed={sectionTab === 'next'}
+          onClick={() => setSectionTab('next')}
+        >
+          다음 기간 {next?.status ?? '계약'} ({nextCount}종)
+        </button>
+      </div>
+
+      <div className="contract-toolbar">
+        {LINE_FILTERS.map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            className={lineFilter === key ? 'btn btn-primary btn-sm' : 'btn btn-sm'}
+            aria-pressed={lineFilter === key}
+            onClick={() => setLineFilter(key)}
+          >
+            {label}
+          </button>
+        ))}
+        <input
+          className="input contract-search"
+          type="search"
+          placeholder="품종명·초성 검색 (예: 감자, ㄱㅈ)"
+          aria-label="계약 품종 검색"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+      </div>
+
       <details className="contract-formula">
         <summary>추천가 계산 기준 보기</summary>
         <p className="banner banner-blue">
@@ -415,70 +491,72 @@ function ContractsPage() {
       )}
       {history && <PriceHistoryChart line={history.line} data={history.data} onClose={() => setHistory(null)} />}
 
-      <section className="contract-section">
-        <h2>
-          지금 확정 계약 {current && <span className="notice">{current.contract_id} · {period(current)}</span>}
-        </h2>
-        {current ? (
-          <>
-            <LineTable contract={current} action={currentAction} onPick={showHistory} />
-            {candidates?.contractId === current.contract_id ? (
-              <CandidatePanel
-                title="추가 후보 — 오늘 판매할 수 있는데 이 계약에서 판매 중이 아닌 품종"
-                list={candidates.list}
-                action={currentCandidateAction}
-                onClose={() => setCandidates(null)}
-              >
-                <input
-                  className="input contract-reason"
-                  aria-label="추가 사유"
-                  placeholder="사유 (필수, 예: 출하 시작)"
-                  value={candidates.reason}
-                  onChange={(e) => setCandidates({ ...candidates, reason: e.target.value })}
-                />
-              </CandidatePanel>
-            ) : (
-              <button type="button" className="btn btn-sm contract-add" onClick={() => loadCandidates(current.contract_id)}>
-                + 품종 추가·재개
+      {sectionTab === 'current' ? (
+        <section className="contract-section">
+          <h2>
+            지금 확정 계약 {current && <span className="notice">{current.contract_id} · {period(current)}</span>}
+          </h2>
+          {current ? (
+            <>
+              <LineTable contract={current} action={currentAction} onPick={showHistory} query={q} lineFilter={lineFilter} />
+              {candidates?.contractId === current.contract_id ? (
+                <CandidatePanel
+                  title="추가 후보 — 오늘 판매할 수 있는데 이 계약에서 판매 중이 아닌 품종"
+                  list={candidates.list}
+                  action={currentCandidateAction}
+                  onClose={() => setCandidates(null)}
+                >
+                  <input
+                    className="input contract-reason"
+                    aria-label="추가 사유"
+                    placeholder="사유 (필수, 예: 출하 시작)"
+                    value={candidates.reason}
+                    onChange={(e) => setCandidates({ ...candidates, reason: e.target.value })}
+                  />
+                </CandidatePanel>
+              ) : (
+                <button type="button" className="btn btn-sm contract-add" onClick={() => loadCandidates(current.contract_id)}>
+                  + 품종 추가·재개
+                </button>
+              )}
+              <ChangeLog contract={current} />
+            </>
+          ) : (
+            <p className="notice">오늘 유효한 확정 계약이 없습니다. 이 거래처는 지금 주문할 수 없습니다.</p>
+          )}
+        </section>
+      ) : (
+        <section className="contract-section">
+          <h2>
+            다음 기간 {next?.status ?? '계약'} {next && <span className="notice">{next.contract_id} · {period(next)}</span>}
+            {next?.status === '초안' && (
+              <button type="button" className="btn btn-primary btn-sm" onClick={confirmNext}>
+                초안 확정
               </button>
             )}
-            <ChangeLog contract={current} />
-          </>
-        ) : (
-          <p className="notice">오늘 유효한 확정 계약이 없습니다. 이 거래처는 지금 주문할 수 없습니다.</p>
-        )}
-      </section>
-
-      <section className="contract-section">
-        <h2>
-          다음 기간 {next?.status ?? '계약'} {next && <span className="notice">{next.contract_id} · {period(next)}</span>}
-          {next?.status === '초안' && (
-            <button type="button" className="btn btn-primary btn-sm" onClick={confirmNext}>
-              초안 확정
-            </button>
+          </h2>
+          {next ? (
+            <>
+              <LineTable contract={next} action={next.status === '초안' ? draftAction : undefined} onPick={showHistory} query={q} lineFilter={lineFilter} />
+              {next.status === '초안' &&
+                (candidates?.contractId === next.contract_id ? (
+                  <CandidatePanel
+                    title="추가 후보 — 오늘 판매할 수 있는데 이 초안에 없는 품종"
+                    list={candidates.list}
+                    action={draftCandidateAction}
+                    onClose={() => setCandidates(null)}
+                  />
+                ) : (
+                  <button type="button" className="btn btn-sm contract-add" onClick={() => loadCandidates(next.contract_id)}>
+                    + 품종 추가
+                  </button>
+                ))}
+            </>
+          ) : (
+            <p className="notice">다음 기간 계약이 아직 없습니다. 시작 3일 전에 초안이 만들어집니다.</p>
           )}
-        </h2>
-        {next ? (
-                   <>
-            <LineTable contract={next} action={next.status === '초안' ? draftAction : undefined} onPick={showHistory} />
-            {next.status === '초안' &&
-              (candidates?.contractId === next.contract_id ? (
-                <CandidatePanel
-                  title="추가 후보 — 오늘 판매할 수 있는데 이 초안에 없는 품종"
-                  list={candidates.list}
-                  action={draftCandidateAction}
-                  onClose={() => setCandidates(null)}
-                />
-              ) : (
-                <button type="button" className="btn btn-sm contract-add" onClick={() => loadCandidates(next.contract_id)}>
-                  + 품종 추가
-                </button>
-              ))}
-          </>
-        ) : (
-          <p className="notice">다음 기간 계약이 아직 없습니다. 시작 3일 전에 초안이 만들어집니다.</p>
-        )}
-      </section>
+        </section>
+      )}
     </div>
   )
 }

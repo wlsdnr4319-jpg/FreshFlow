@@ -22,7 +22,7 @@ def get_dashboard(
     from_date: Annotated[date | None, Query(alias="from")] = None,
     to_date: Annotated[date | None, Query(alias="to")] = None,
     unit: Literal["week", "month"] = "week",
-    group: Literal["category", "item"] = "category",
+    group: Literal["category", "item", "client"] = "category",
 ) -> DashboardResponse:
     return dashboard_service.get_dashboard(
         db,

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { getAlerts, getDashboard, getOrders } from '../../api/admin'
+import { confirmPriceAlert, getAlerts, getDashboard, getOrders } from '../../api/admin'
 import { useAuth } from '../../auth/AuthContext'
 import { addDays, fmt, keyOf, nameOf } from '../../utils/format'
 import './HomePage.css'
@@ -13,27 +13,62 @@ function HomePage() {
   const [dashboard, setDashboard] = useState(null)
   const [alerts, setAlerts] = useState(null)
   const [pendingOrders, setPendingOrders] = useState(null)
+  const [loadError, setLoadError] = useState('')
+  const [actionError, setActionError] = useState('')
+  const [confirmingId, setConfirmingId] = useState('')
   const [tab, setTab] = useState('all')
   const [showAll, setShowAll] = useState(false)
 
   useEffect(() => {
     let ignore = false
+    setLoadError('')
     const today = account.base_date
     Promise.all([
       getDashboard(),
       getAlerts(),
       getOrders({ from: addDays(today, -29), to: today, status: '접수' }),
-    ]).then(([d, a, o]) => {
-      if (ignore) return
-      setDashboard(d)
-      setAlerts(a)
-      setPendingOrders(o)
-    })
+    ])
+      .then(([d, a, o]) => {
+        if (ignore) return
+        setDashboard(d)
+        setAlerts(a)
+        setPendingOrders(o)
+      })
+      .catch((e) => {
+        if (!ignore) setLoadError(e.message)
+      })
     return () => {
       ignore = true
     }
   }, [account.base_date])
 
+  async function handleConfirmPrice(item) {
+    setActionError('')
+    setConfirmingId(item.id)
+    try {
+      await confirmPriceAlert(item.confirmPayload)
+      setAlerts((prev) =>
+        prev.filter(
+          (a) =>
+            !(
+              a.type === 'price' &&
+              a.contract_id === item.confirmPayload.contract_id &&
+              a.item_code === item.confirmPayload.item_code &&
+              a.kind_code === item.confirmPayload.kind_code &&
+              a.valid_from === item.confirmPayload.valid_from
+            ),
+        ),
+      )
+    } catch (e) {
+      setActionError(e.message)
+    } finally {
+      setConfirmingId('')
+    }
+  }
+
+  if (loadError && (!dashboard || !alerts || !pendingOrders)) {
+    return <p role="alert" className="banner banner-red">홈 현황을 불러오지 못했습니다: {loadError}</p>
+  }
   if (!dashboard || !alerts || !pendingOrders) return <p>불러오는 중…</p>
 
   const stockAlerts = alerts
@@ -112,6 +147,12 @@ function HomePage() {
       detail: `계약가 ${fmt(a.unit_price)}원 / 최근 3일 평균 ${fmt(a.recent3_price)}원 (수익률 ${pct(a.margin_now)})`,
       to: `/admin/contracts?client=${a.client_id}`,
       cta: '계약 열기 →',
+      confirmPayload: {
+        contract_id: a.contract_id,
+        item_code: a.item_code,
+        kind_code: a.kind_code,
+        valid_from: a.valid_from,
+      },
     })),
   ]
 
@@ -202,6 +243,8 @@ function HomePage() {
           ))}
         </div>
 
+        {actionError && <p role="alert" className="banner banner-red">{actionError}</p>}
+
         {filteredTodos.length === 0 ? (
           <p className="home-empty">현재 바로 처리해야 할 항목이 없습니다.</p>
         ) : (
@@ -215,9 +258,21 @@ function HomePage() {
                     <span className="notice">{item.detail}</span>
                   </div>
                 </div>
-                <Link className="btn btn-sm todo-cta" to={item.to}>
-                  {item.cta}
-                </Link>
+                <div className="todo-actions">
+                  {item.confirmPayload && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={confirmingId === item.id}
+                      onClick={() => handleConfirmPrice(item)}
+                    >
+                      {confirmingId === item.id ? '확인 중…' : '확인 완료'}
+                    </button>
+                  )}
+                  <Link className="btn btn-sm todo-cta" to={item.to}>
+                    {item.cta}
+                  </Link>
+                </div>
               </li>
             ))}
           </ul>

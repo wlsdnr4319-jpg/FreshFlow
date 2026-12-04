@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { cancelOrder, getOrders } from '../../api/user'
+import { cancelOrder, downloadOrderPdf, getOrders } from '../../api/user'
 import './MyOrdersPage.css'
 import { fmt, ORDER_BADGE } from '../../utils/format'
 
@@ -11,17 +11,43 @@ function MyOrdersPage() {
   const [to, setTo] = useState('')
   const [status, setStatus] = useState('')
   const [orders, setOrders] = useState(null)
+  const [pdfBusyId, setPdfBusyId] = useState('')
   const [error, setError] = useState('')
 
   useEffect(() => {
     let ignore = false // 필터를 빨리 바꿀 때 늦게 온 예전 응답은 버린다
-    getOrders({ from, to, status }).then((data) => {
-      if (!ignore) setOrders(data)
-    })
+    setError('')
+    getOrders({ from, to, status })
+      .then((data) => {
+        if (!ignore) setOrders(data)
+      })
+      .catch((e) => {
+        if (!ignore) setError(e.message)
+      })
     return () => {
       ignore = true
     }
   }, [from, to, status])
+
+  async function handlePdf(orderId) {
+    setError('')
+    setPdfBusyId(orderId)
+    try {
+      const blob = await downloadOrderPdf(orderId)
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `주문서_${orderId}.pdf`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(url)
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setPdfBusyId('')
+    }
+  }
 
   async function handleCancel(orderId) {
     if (!window.confirm(`${orderId} 주문을 취소할까요?`)) return
@@ -83,10 +109,14 @@ function MyOrdersPage() {
                   {o.shipped_date && <span className="notice"> {o.shipped_date}</span>}
                 </td>
                 <td className="orders-actions">
-                  {/* shortcut: PDF는 백엔드 7번이 만든다. 로그인 연결 단계에서 켠다 */}
                   {o.status !== '취소' && (
-                    <button className="btn btn-sm" type="button" disabled title="백엔드 연결 뒤 받을 수 있습니다">
-                      PDF
+                    <button
+                      className="btn btn-sm"
+                      type="button"
+                      disabled={pdfBusyId === o.order_id}
+                      onClick={() => handlePdf(o.order_id)}
+                    >
+                      {pdfBusyId === o.order_id ? '생성 중…' : 'PDF'}
                     </button>
                   )}
                   {o.status === '접수' && (

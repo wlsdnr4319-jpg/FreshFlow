@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { createClient, getClients, resetClientPassword, updateClient } from '../../api/admin'
+import { matchesKorean } from '../../utils/format'
 import './ClientsPage.css'
 
 const pct = (rate) => `${Math.round(rate * 1000) / 10}%` // 0.275 → 27.5%
@@ -37,13 +38,25 @@ function ClientsPage() {
   const [editTarget, setEditTarget] = useState(null)
   const [editForm, setEditForm] = useState(null)
   const [message, setMessage] = useState(null) // { ok: boolean, text: string }
+  const [loadError, setLoadError] = useState('')
   const [formError, setFormError] = useState('') // 등록 창 안에 띄우는 실패 문구
   const [editError, setEditError] = useState('') // 정보 수정 창 안에 띄우는 실패 문구
   const registerDialog = useRef(null)
   const editDialog = useRef(null)
 
   useEffect(() => {
-    getClients().then(setList)
+    let ignore = false
+    setLoadError('')
+    getClients()
+      .then((d) => {
+        if (!ignore) setList(d)
+      })
+      .catch((e) => {
+        if (!ignore) setLoadError(e.message)
+      })
+    return () => {
+      ignore = true
+    }
   }, [version])
 
   async function run(task) {
@@ -141,6 +154,7 @@ function ClientsPage() {
     }
   }
 
+  if (loadError && !list) return <p role="alert" className="banner banner-red">거래처 목록을 불러오지 못했습니다: {loadError}</p>
   if (!list) return <p>불러오는 중…</p>
 
   const activeClients = list.filter((c) => c.active === 1 && c.record_days >= 28)
@@ -154,13 +168,13 @@ function ClientsPage() {
     { key: 'inactive', label: '사용 중지', count: inactiveClients.length, sub: '로그인·주문 차단', tone: 'muted' },
   ]
 
-  const query = q.trim().toLowerCase()
+  const query = q.trim()
   const shown = list.filter((c) => {
     if (statusFilter === 'active' && !(c.active === 1 && c.record_days >= 28)) return false
     if (statusFilter === 'new' && !(c.active === 1 && c.record_days < 28)) return false
     if (statusFilter === 'inactive' && c.active !== 0) return false
     if (!query) return true
-    return [c.client_id, c.name, c.login_id ?? '', c.manager, c.phone].some((v) => v.toLowerCase().includes(query))
+    return [c.client_id, c.name, c.login_id ?? '', c.manager, c.phone].some((v) => matchesKorean(v, query))
   })
 
   const pendingChanges = buildChanges()

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { createOrder, getContract } from '../../api/user'
 import './OrderPage.css'
-import { CATEGORIES, fmt, keyOf, nameOf } from '../../utils/format'
+import { CATEGORIES, fmt, keyOf, matchesKorean, nameOf } from '../../utils/format'
 
 
 function OrderPage() {
@@ -12,17 +12,29 @@ function OrderPage() {
   const [q, setQ] = useState('')
   const [qty, setQty] = useState({}) // { '151-00': '120' } 입력한 글자 그대로
   const [submitting, setSubmitting] = useState(false)
+  const [loadError, setLoadError] = useState('')
   const [error, setError] = useState('')
 
   useEffect(() => {
-    getContract().then(setContract)
+    let ignore = false
+    getContract()
+      .then((d) => {
+        if (!ignore) setContract(d)
+      })
+      .catch((e) => {
+        if (!ignore) setLoadError(e.message)
+      })
+    return () => {
+      ignore = true
+    }
   }, [])
 
+  if (loadError && !contract) return <p role="alert" className="banner banner-red">계약 정보를 불러오지 못했습니다: {loadError}</p>
   if (!contract) return <p>불러오는 중…</p>
   if (!contract.contract_id) return <p>지금은 주문할 수 없습니다. 확정된 계약이 없습니다.</p>
 
   const shown = contract.items.filter(
-    (it) => (category === '전체' || it.category === category) && nameOf(it).includes(q.trim()),
+    (it) => (category === '전체' || it.category === category) && matchesKorean(nameOf(it), q),
   )
   // 수량을 넣은 줄 (분류·검색으로 가려진 줄도 포함)
   const lines = contract.items
@@ -62,7 +74,7 @@ function OrderPage() {
         <input
           className="input"
           type="search"
-          placeholder="품종 검색"
+          placeholder="품종명·초성 검색 (예: 감자, ㄱㅈ)"
           aria-label="품종 검색"
           value={q}
           onChange={(e) => setQ(e.target.value)}

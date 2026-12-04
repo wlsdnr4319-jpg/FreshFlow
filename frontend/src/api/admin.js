@@ -24,9 +24,11 @@ export function uploadLots(file, confirm = false) {
 // ── 알림·대시보드·예측 ──
 // 35번
 export const getAlerts = (type = '') => api(`/api/admin/alerts${qs({ type })}`)
-// 40번 (client_id 는 명세 13번 추가분. 백엔드가 아직 안 받으면 무시된다)
-export const getDashboard = ({ unit = 'week', group = 'category', clientId = '' } = {}) =>
-  api(`/api/admin/dashboard${qs({ unit, group, client_id: clientId })}`)
+// 36번
+export const confirmPriceAlert = (payload) => post('/api/admin/alerts/price/confirm', payload)
+// 40번
+export const getDashboard = ({ unit = 'week', group = 'category' } = {}) =>
+  api(`/api/admin/dashboard${qs({ unit, group })}`)
 // 37번
 export const getSalesForecast = ({ itemCode = '', kindCode = '' } = {}) =>
   api(`/api/admin/forecasts/sales${qs({ item_code: itemCode, kind_code: kindCode })}`)

@@ -155,7 +155,7 @@ def health_check():
 # 데이터베이스 연결 확인
 # ==============================
 
-@app.get("/helth/db")
+@app.get("/health/db")
 def database_health_check():
     with engine.connect() as connection:
         connection.execute(text("SELECT 1"))

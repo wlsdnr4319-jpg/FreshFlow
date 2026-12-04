@@ -63,3 +63,13 @@ export async function api(path, options = {}) {
   }
   return parse(res)
 }
+
+export async function apiBlob(path, options = {}) {
+  let res = await send(path, options)
+  if (res.status === 401 && !path.startsWith('/api/auth/')) {
+    await refreshAccessToken()
+    res = await send(path, options)
+  }
+  if (!res.ok) return parse(res)
+  return res.blob()
+}

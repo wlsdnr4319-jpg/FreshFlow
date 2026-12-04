@@ -1,4 +1,4 @@
-import { api, qs } from './http'
+import { api, apiBlob, qs } from './http'
 
 // user(거래처) API (실제 백엔드). 모양은 API 명세 그대로
 
@@ -10,6 +10,9 @@ export const createOrder = (lines) => api('/api/user/orders', { method: 'POST', 
 
 // 5번 (값을 비우면 걸러내지 않는다)
 export const getOrders = ({ from = '', to = '', status = '' } = {}) => api(`/api/user/orders${qs({ from, to, status })}`)
+
+// 7번: 주문서 PDF 다운로드
+export const downloadOrderPdf = (orderId) => apiBlob(`/api/user/orders/${orderId}/pdf`)
 
 // 8번
 export const cancelOrder = (orderId) => api(`/api/user/orders/${orderId}/cancel`, { method: 'POST' })

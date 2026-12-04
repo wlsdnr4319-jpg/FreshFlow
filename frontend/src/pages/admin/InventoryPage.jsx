@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { getInventory, getInventoryLots } from '../../api/admin'
-import { CATEGORIES, fmt, keyOf, nameOf } from '../../utils/format'
+import { CATEGORIES, fmt, keyOf, matchesKorean, nameOf } from '../../utils/format'
 import LotsTab from './LotsTab'
 import './InventoryPage.css'
 
@@ -65,11 +65,23 @@ function InventoryPage() {
   const [selectedKey, setSelectedKey] = useState(() => params.get('item'))
   const [lots, setLots] = useState([])
   const [lotsLoading, setLotsLoading] = useState(false)
+  const [loadError, setLoadError] = useState('')
   const [tab, setTab] = useState(() => (params.get('tab') === 'lots' ? '입고 로트' : '품종별 재고'))
 
   // 탭을 바꿀 때마다 다시 받는다 (입고 로트 탭에서 고친 내용이 보이게)
   useEffect(() => {
-    getInventory().then(setRows)
+    let ignore = false
+    setLoadError('')
+    getInventory()
+      .then((d) => {
+        if (!ignore) setRows(d)
+      })
+      .catch((e) => {
+        if (!ignore) setLoadError(e.message)
+      })
+    return () => {
+      ignore = true
+    }
   }, [tab])
 
   useEffect(() => {
@@ -77,16 +89,23 @@ function InventoryPage() {
     let ignore = false // 다른 품종을 빨리 누를 때 늦게 온 예전 응답은 버린다
     const [itemCode, kindCode] = selectedKey.split('-')
     setLotsLoading(true)
-    getInventoryLots(itemCode, kindCode).then((data) => {
-      if (ignore) return
-      setLots(data)
-      setLotsLoading(false)
-    })
+    getInventoryLots(itemCode, kindCode)
+      .then((data) => {
+        if (ignore) return
+        setLots(data)
+        setLotsLoading(false)
+      })
+      .catch((e) => {
+        if (ignore) return
+        setLoadError(e.message)
+        setLotsLoading(false)
+      })
     return () => {
       ignore = true
     }
   }, [selectedKey])
 
+  if (loadError && !rows) return <p role="alert" className="banner banner-red">재고 정보를 불러오지 못했습니다: {loadError}</p>
   if (!rows) return <p>불러오는 중…</p>
 
   const shortRows = rows.filter(STOCK_FILTERS.부족)
@@ -112,7 +131,7 @@ function InventoryPage() {
     .filter(
       (r) =>
         (category === '전체' || r.category === category) &&
-        nameOf(r).includes(query) &&
+        matchesKorean(nameOf(r), query) &&
         STOCK_FILTERS[stockFilter](r) &&
         (!applyHideEmpty || !isEmptyRow(r) || keyOf(r) === selectedKey),
     )
@@ -197,13 +216,16 @@ function InventoryPage() {
             <input
               className="input inv-search"
               type="search"
-              placeholder="품종 검색"
+              placeholder="품종명·초성 검색 (예: 감자, ㄱㅈ)"
               aria-label="품종 검색"
               value={q}
               onChange={(e) => setQ(e.target.value)}
             />
           </div>
 
+          {loadError && <p role="alert" className="banner banner-red">{loadError}</p>}
+
+          <div className="table-wrap">
           <table className="table inventory-table">
             <thead>
               <tr>
@@ -334,6 +356,7 @@ function InventoryPage() {
               )}
             </tbody>
           </table>
+          </div>
 
           <p className="notice">소비기한이 지나면 기준 날짜를 넘길 때 자동 폐기됩니다. 품종을 누르면 아래에 로트 상세가 펼쳐집니다.</p>
         </>

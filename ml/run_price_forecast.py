@@ -1,6 +1,6 @@
 import argparse
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import joblib
@@ -150,7 +150,7 @@ def forecast_prices(prices, base_date, bundle):
     latest = latest.join(p7, on=KEYS).merge(policy, on=KEYS, how="left")
     latest["p7"] = latest["p7"].fillna(latest["price"])
 
-    use_model = latest["date"].eq(today) & latest["model_wins"].eq(True)
+    use_model = ((today - latest["date"]).dt.days <= 7) & latest["model_wins"].eq(True)
     latest["pred_price"] = latest["p7"]
 
     if use_model.any():
@@ -172,14 +172,14 @@ def forecast_prices(prices, base_date, bundle):
     return latest.loc[:, columns]
 
 
-def save_forecasts(result, base_date, source_latest):
+def save_forecasts(result, base_date, source_latest, *, check_setting_date=True):
     table = PriceForecast.__table__
 
     with engine.begin() as conn:
         current_date = conn.scalar(
             select(Setting.base_date).where(Setting.id == 1).with_for_update()
         )
-        if current_date != base_date:
+        if check_setting_date and current_date != base_date:
             raise ValueError("MySQL의 setting.base_date와 예측 기준일이 다릅니다.")
 
         db_latest = conn.scalar(
@@ -208,11 +208,45 @@ def main():
         default=expected_dir or "data",
     )
     parser.add_argument("--base-date", type=date.fromisoformat, help="기준 날짜 YYYY-MM-DD")
+    parser.add_argument("--from-date", type=date.fromisoformat, help="일괄 적재 시작일 YYYY-MM-DD")
+    parser.add_argument("--to-date", type=date.fromisoformat, help="일괄 적재 종료일 YYYY-MM-DD")
     parser.add_argument("--apply", action="store_true", help="MySQL에 저장")
     args = parser.parse_args()
 
     if args.apply and args.data_dir != expected_dir:
         parser.error("DB_NAME과 --data-dir이 일치하는지 확인하세요.")
+
+    if args.from_date or args.to_date:
+        if not (args.from_date and args.to_date):
+            parser.error("--from-date와 --to-date는 함께 지정해야 합니다.")
+        if args.base_date is not None:
+            parser.error("--base-date와 --from-date/--to-date는 동시에 지정할 수 없습니다.")
+        if args.from_date > args.to_date:
+            parser.error("--from-date는 --to-date보다 늦을 수 없습니다.")
+
+        all_prices = load_prices(args.data_dir, pd.Timestamp(args.to_date))
+        bundle = joblib.load(MODEL_PATH)
+
+        total_rows = 0
+        total_use_model = 0
+        day_count = 0
+        cur = args.from_date
+        while cur <= args.to_date:
+            sub_prices = all_prices.loc[all_prices["date"] <= pd.Timestamp(cur)].copy()
+            result = forecast_prices(sub_prices, cur, bundle)
+            if args.apply:
+                save_forecasts(result, cur, sub_prices["date"].max().date(), check_setting_date=False)
+            total_rows += len(result)
+            total_use_model += int(result["use_model"].sum())
+            day_count += 1
+            cur += timedelta(days=1)
+
+        action_label = "저장 완료" if args.apply else "미리보기 완료. 저장하려면 --apply를 추가하세요."
+        print(
+            f"{engine.url.database}.price_forecast / {args.from_date} ~ {args.to_date} "
+            f"({day_count}일) / 총 {total_rows:,}건 (use_model=1: {total_use_model:,}건) / {action_label}"
+        )
+        return
 
     base_date = args.base_date
     if base_date is None:

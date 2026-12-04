@@ -1,30 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { getAlerts, getDashboard, getOrders } from '../../api/admin'
+import { confirmPriceAlert, getAlerts, getDashboard } from '../../api/admin'
 import { useAuth } from '../../auth/AuthContext'
-import { addDays, CATEGORIES, fmt, keyOf, nameOf } from '../../utils/format'
+import { CATEGORIES, fmt, keyOf, nameOf } from '../../utils/format'
 import { ClientSalesChart, SalesChart } from './DashboardCharts'
 import './DashboardPage.css'
 
 const pct = (rate) => `${(rate * 100).toFixed(1)}%`
 const PREVIEW_LIMIT = 5
-
-// 기간 첫날: 주별이면 그 주 월요일, 월별이면 그 달 1일 (API 40 period 와 같은 규칙)
-const periodOf = (date, unit) => (unit === 'month' ? `${date.slice(0, 8)}01` : addDays(date, -((new Date(date).getUTCDay() + 6) % 7)))
-
-// 출고 주문 → 거래처별 sales 줄 [{ period, key: client_id, sales_amount }]
-// shortcut: 백엔드가 group=client 를 아직 안 받아서(422) 화면에서 합친다. 백엔드가 되면 getDashboard 한 번으로 바꾼다
-function clientSales(orders, unit) {
-  const sum = new Map()
-  for (const o of orders) {
-    const id = `${periodOf(o.shipped_date, unit)}|${o.client_id}`
-    sum.set(id, (sum.get(id) ?? 0) + o.total_amount)
-  }
-  return [...sum].map(([id, sales_amount]) => {
-    const [period, key] = id.split('|')
-    return { period, key, sales_amount }
-  })
-}
 
 // 하나만 고르는 버튼 묶음 (분류별·거래처별, 주별·월별)
 function Choice({ options, value, onChange }) {
@@ -80,27 +63,71 @@ function DashboardPage() {
   const [unit, setUnit] = useState('week')
   const [group, setGroup] = useState('category')
   const [openGroup, setOpenGroup] = useState(null) // 클릭해서 펼친 알림 유형 키
+  const [loadError, setLoadError] = useState('')
+  const [alertError, setAlertError] = useState('')
+  const [confirmingKey, setConfirmingKey] = useState('')
   const { account } = useAuth()
 
   useEffect(() => {
     let ignore = false // 버튼을 빨리 바꿀 때 늦게 온 예전 응답은 버린다
-    // 거래처별은 같은 기간(기준일까지 30일, 백엔드 기본값)의 출고 주문으로 sales 를 바꿔 끼운다
-    const to = account.base_date
-    Promise.all([
-      getDashboard({ unit, group: 'category' }),
-      group === 'client' ? getOrders({ from: addDays(to, -29), to, status: '출고' }) : null,
-    ]).then(([d, orders]) => {
-      if (!ignore) setData(orders ? { ...d, sales: clientSales(orders, unit) } : d)
-    })
+    setLoadError('')
+    getDashboard({ unit, group })
+      .then((d) => {
+        if (!ignore) setData(d)
+      })
+      .catch((e) => {
+        if (!ignore) setLoadError(e.message)
+      })
     return () => {
       ignore = true
     }
   }, [unit, group, account.base_date])
 
   useEffect(() => {
-    getAlerts().then(setAlerts)
-  }, [])
+    let ignore = false
+    getAlerts()
+      .then((a) => {
+        if (!ignore) setAlerts(a)
+      })
+      .catch((e) => {
+        if (!ignore) setLoadError(e.message)
+      })
+    return () => {
+      ignore = true
+    }
+  }, [account.base_date])
 
+  async function handleConfirmPrice(a) {
+    const k = `${a.contract_id}-${a.item_code}-${a.kind_code}-${a.valid_from}`
+    setAlertError('')
+    setConfirmingKey(k)
+    try {
+      await confirmPriceAlert({
+        contract_id: a.contract_id,
+        item_code: a.item_code,
+        kind_code: a.kind_code,
+        valid_from: a.valid_from,
+      })
+      setAlerts((prev) =>
+        prev.filter(
+          (x) =>
+            !(
+              x.type === 'price' &&
+              x.contract_id === a.contract_id &&
+              x.item_code === a.item_code &&
+              x.kind_code === a.kind_code &&
+              x.valid_from === a.valid_from
+            ),
+        ),
+      )
+    } catch (e) {
+      setAlertError(e.message)
+    } finally {
+      setConfirmingKey('')
+    }
+  }
+
+  if (loadError && (!data || !alerts)) return <p role="alert" className="banner banner-red">대시보드를 불러오지 못했습니다: {loadError}</p>
   if (!data || !alerts) return <p>불러오는 중…</p>
 
   const s = data.summary
@@ -192,15 +219,27 @@ function DashboardPage() {
               <p className="notice">{activeGroup.label} 알림이 없습니다.</p>
             ) : (
               <>
+                {alertError && <p role="alert" className="banner banner-red">{alertError}</p>}
                 <ul className="alert-list">
                   {activeGroup.items.slice(0, PREVIEW_LIMIT).map((a, i) => {
                     const v = ALERT_VIEW[a.type](a)
+                    const priceKey = a.type === 'price' ? `${a.contract_id}-${a.item_code}-${a.kind_code}-${a.valid_from}` : ''
                     return (
                       <li key={i}>
                         <Link to={v.to}>
                           <span className={`badge ${v.badge}`}>{v.label}</span>
                           {v.text}
                         </Link>
+                        {a.type === 'price' && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            disabled={confirmingKey === priceKey}
+                            onClick={() => handleConfirmPrice(a)}
+                          >
+                            {confirmingKey === priceKey ? '확인 중…' : '확인'}
+                          </button>
+                        )}
                       </li>
                     )
                   })}

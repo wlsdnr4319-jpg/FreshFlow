@@ -104,7 +104,7 @@ def _price_alerts(
 
     check = PriceAlertCheck
     stmt = (
-        select(line, Product, Client.name, recent.c.total, recent.c.days)
+        select(line, Product, Client.client_id, Client.name, recent.c.total, recent.c.days)
         .select_from(line)
         .join(PriceContract, PriceContract.contract_id == line.contract_id)
         .join(Client, Client.client_id == PriceContract.client_id)
@@ -139,10 +139,11 @@ def _price_alerts(
             line.kind_code == kind_code,
             line.valid_from == valid_from,
         )
-    for contract_line, product, client_name, total, days in db.execute(stmt):
+    for contract_line, product, client_id, client_name, total, days in db.execute(stmt):
         average = Decimal(total) / days
         rows.append(dto.PriceAlert(
-            **_item(product), contract_id=contract_line.contract_id, client_name=client_name,
+            **_item(product), contract_id=contract_line.contract_id,
+            client_id=client_id, client_name=client_name,
             valid_from=contract_line.valid_from, unit_price=contract_line.unit_price,
             recent3_price=int(average.to_integral_value(rounding=ROUND_HALF_UP)),
             margin_now=_rate(Decimal(contract_line.unit_price) / average - 1),
@@ -185,14 +186,14 @@ def list_alerts(db: Session, alert_type: dto.AlertType | None):
 
     if alert_type in (None, "contract"):
         stmt = (
-            select(PriceContract.contract_id, Client.name, PriceContract.start_date)
+            select(PriceContract.contract_id, PriceContract.client_id, Client.name, PriceContract.start_date)
             .join(Client, Client.client_id == PriceContract.client_id)
             .where(PriceContract.status == "초안", Client.active == 1, Client.created_date <= today)
             .order_by(PriceContract.start_date, PriceContract.contract_id)
         )
         alerts.extend(
-            dto.DraftAlert(contract_id=key, client_name=name, start_date=start)
-            for key, name, start in db.execute(stmt)
+            dto.DraftAlert(contract_id=key, client_id=client_id, client_name=name, start_date=start)
+            for key, client_id, name, start in db.execute(stmt)
         )
 
     if alert_type in (None, "forecast"):

@@ -1,5 +1,6 @@
 import { Route, Routes } from 'react-router-dom'
 import Layout from './layouts/Layout'
+import HomePage from './pages/admin/HomePage'
 import DashboardPage from './pages/admin/DashboardPage'
 import OrdersPage from './pages/admin/OrdersPage'
 import ContractsPage from './pages/admin/ContractsPage'
@@ -9,7 +10,8 @@ import ClientsPage from './pages/admin/ClientsPage'
 import SettingsPage from './pages/admin/SettingsPage'
 
 const adminMenus = [
-  { to: '/admin', label: '대시보드', end: true },
+  { to: '/admin', label: '홈', end: true },
+  { to: '/admin/dashboard', label: '대시보드' },
   { to: '/admin/orders', label: '주문 관리' },
   { to: '/admin/contracts', label: '가격 계약' },
   { to: '/admin/inventory', label: '재고·입고' },
@@ -22,7 +24,8 @@ function AdminRoutes() {
   return (
     <Routes>
       <Route element={<Layout menus={adminMenus} />}>
-        <Route index element={<DashboardPage />} />
+        <Route index element={<HomePage />} />
+        <Route path="dashboard" element={<DashboardPage />} />
         <Route path="orders" element={<OrdersPage />} />
         <Route path="contracts" element={<ContractsPage />} />
         <Route path="inventory" element={<InventoryPage />} />

@@ -19,3 +19,15 @@ export const downloadOrderPdf = (orderId) => apiBlob(`/api/user/orders/${orderId
 
 // 8번
 export const cancelOrder = (orderId) => api(`/api/user/orders/${orderId}/cancel`, { method: 'POST' })
+
+// 46번: 내 계약 목록 (확정한 것, 최근부터) [{ contract_id, start_date, end_date, state: '진행 중'|'종료'|'예정', item_count }]
+export const getMyContracts = () => api('/api/user/contracts')
+
+// 47번: 계약 상세 { ..., as_of, items: [{ category, item_name, kind_name, unit_price, is_active, history: [{ valid_from, unit_price, is_active }] }] }
+export const getMyContract = (contractId) => api(`/api/user/contracts/${contractId}`)
+
+// 48번: 주문서 여러 건을 한 PDF 로 (최대 50건)
+export const downloadOrdersPdf = (orderIds) => apiBlob(`/api/user/order-pdfs${qs({ ids: orderIds.join(',') })}`)
+
+// 49번: 계약서 PDF
+export const downloadContractPdf = (contractId) => apiBlob(`/api/user/contracts/${contractId}/pdf`)

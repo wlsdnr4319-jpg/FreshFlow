@@ -5,7 +5,6 @@ import { useAuth } from '../../auth/AuthContext'
 import { addDays, CATEGORIES, fmt, keyOf, matchesKorean, nameOf } from '../../utils/format'
 import './OrderPage.css'
 
-const FAVORITE = '자주 주문'
 const daysBetween = (a, b) => Math.round((new Date(b) - new Date(a)) / 86400000)
 
 // 최근 4주 주문 → { favorites: Map(품종 키 → 주문 횟수), last: 가장 최근 주문 줄 }
@@ -18,7 +17,7 @@ async function loadHistory(baseDate) {
   return { favorites, last: details[0] ?? null } // 목록은 최근 주문부터 온다
 }
 
-// SCR-02 주문하기: 왼쪽 품종 목록, 오른쪽 장바구니, 주문 전 확인 창
+// SCR-02 주문하기: 자주 주문하는 품종(접어 둠)·품종 목록, 오른쪽 주문서 목록, 주문 전 확인 창
 function OrderPage() {
   const navigate = useNavigate()
   const { state } = useLocation() // 내 주문에서 '다시 주문'하면 { fill: 주문 줄 }
@@ -52,7 +51,7 @@ function OrderPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어올 때 한 번만 (state 는 이동할 때 정해짐)
   }, [account.base_date])
 
-  // 지난 주문 줄을 장바구니에 채운다. 지금 계약에 없는(판매 중단 등) 품종은 빼고 알린다
+  // 지난 주문 줄로 주문서 목록을 채운다. 지금 계약에 없는(판매 중단 등) 품종은 빼고 알린다
   function fill(c, lines) {
     const sellable = new Set(c.items.map(keyOf))
     const ok = lines.filter((l) => sellable.has(keyOf(l)))
@@ -70,10 +69,11 @@ function OrderPage() {
 
   const { favorites, last } = history
   const timesOf = (it) => favorites.get(keyOf(it)) ?? 0
-  const shown = contract.items
-    .filter((it) => (category === FAVORITE ? timesOf(it) > 0 : category === '전체' || it.category === category))
-    .filter((it) => matchesKorean(nameOf(it), q))
-    .sort((a, b) => timesOf(b) - timesOf(a)) // 자주 시킨 품종이 위로 (같으면 원래 순서)
+  const shown = contract.items.filter(
+    (it) => (category === '전체' || it.category === category) && matchesKorean(nameOf(it), q),
+  )
+  // 지금 계약에 있는 품종 중 최근 4주에 주문한 것, 많이 시킨 순
+  const favoriteItems = contract.items.filter((it) => timesOf(it) > 0).sort((a, b) => timesOf(b) - timesOf(a))
   // 수량을 넣은 줄 (분류·검색으로 가려진 줄도 포함)
   const lines = contract.items.map((it) => ({ it, n: Number(qty[keyOf(it)] || 0) })).filter(({ n }) => n > 0)
   const invalid = lines.some(({ n }) => !Number.isInteger(n))
@@ -81,6 +81,17 @@ function OrderPage() {
   const daysLeft = daysBetween(account.base_date, contract.end_date)
 
   const setOne = (it, value) => setQty({ ...qty, [keyOf(it)]: value })
+  const qtyInput = (it, label = `${nameOf(it)} 수량`) => (
+    <input
+      className="input qty-input"
+      type="number"
+      min="1"
+      step="1"
+      aria-label={label}
+      value={qty[keyOf(it)] ?? ''}
+      onChange={(e) => setOne(it, e.target.value)}
+    />
+  )
 
   async function submit() {
     setSubmitting(true)
@@ -111,17 +122,38 @@ function OrderPage() {
 
       <div className="order-body">
         <section aria-label="품종 목록">
+          {favoriteItems.length > 0 && (
+            <details className="order-favs">
+              <summary>
+                자주 주문하는 품종 <strong>{favoriteItems.length}개</strong> <span className="notice">최근 4주 주문 기록 기준 · 눌러서 펼치기</span>
+              </summary>
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>품종</th>
+                    <th className="num">최근 4주 주문</th>
+                    <th className="num">계약가(원/kg)</th>
+                    <th className="num">수량(kg)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {favoriteItems.map((it) => (
+                    <tr key={keyOf(it)} className={qty[keyOf(it)] ? 'order-picked' : undefined}>
+                      <td>{nameOf(it)}</td>
+                      <td className="num">{timesOf(it)}번</td>
+                      <td className="num">{fmt(it.unit_price)}</td>
+                      <td className="num">{qtyInput(it, `자주 주문 ${nameOf(it)} 수량`)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </details>
+          )}
+
           <div className="order-filters">
-            {[FAVORITE, ...CATEGORIES].map((c) => (
-              <button
-                key={c}
-                type="button"
-                className={c === category ? 'btn btn-primary' : 'btn'}
-                aria-pressed={c === category}
-                disabled={c === FAVORITE && favorites.size === 0}
-                onClick={() => setCategory(c)}
-              >
-                {c === FAVORITE ? `★ ${c}` : c}
+            {CATEGORIES.map((c) => (
+              <button key={c} type="button" className={c === category ? 'btn btn-primary' : 'btn'} aria-pressed={c === category} onClick={() => setCategory(c)}>
+                {c}
               </button>
             ))}
             <input
@@ -145,35 +177,14 @@ function OrderPage() {
                 </tr>
               </thead>
               <tbody>
-                {shown.map((it) => {
-                  const k = keyOf(it)
-                  const times = timesOf(it)
-                  return (
-                    <tr key={k} className={qty[k] ? 'order-picked' : undefined}>
-                      <td>
-                        {nameOf(it)}
-                        {times > 0 && (
-                          <span className="order-fav" title={`최근 4주 ${times}번 주문`}>
-                            ★ {times}
-                          </span>
-                        )}
-                      </td>
-                      <td className="notice">{it.category}</td>
-                      <td className="num">{fmt(it.unit_price)}</td>
-                      <td className="num">
-                        <input
-                          className="input qty-input"
-                          type="number"
-                          min="1"
-                          step="1"
-                          aria-label={`${nameOf(it)} 수량`}
-                          value={qty[k] ?? ''}
-                          onChange={(e) => setOne(it, e.target.value)}
-                        />
-                      </td>
-                    </tr>
-                  )
-                })}
+                {shown.map((it) => (
+                  <tr key={keyOf(it)} className={qty[keyOf(it)] ? 'order-picked' : undefined}>
+                    <td>{nameOf(it)}</td>
+                    <td className="notice">{it.category}</td>
+                    <td className="num">{fmt(it.unit_price)}</td>
+                    <td className="num">{qtyInput(it)}</td>
+                  </tr>
+                ))}
                 {shown.length === 0 && (
                   <tr>
                     <td colSpan="4">찾는 품종이 없습니다</td>
@@ -184,24 +195,16 @@ function OrderPage() {
           </div>
         </section>
 
-        <aside className="cart" aria-label="장바구니">
-          <h2>장바구니 {lines.length > 0 && <span className="notice">{lines.length}품종</span>}</h2>
+        <aside className="cart" aria-label="주문서 목록">
+          <h2>주문서 목록 {lines.length > 0 && <span className="notice">{lines.length}품종</span>}</h2>
           {lines.length === 0 ? (
-            <p className="notice">왼쪽에서 수량을 넣으면 여기에 담깁니다</p>
+            <p className="notice">수량을 넣은 품종이 여기에 모입니다</p>
           ) : (
             <ul className="cart-list">
               {lines.map(({ it, n }) => (
                 <li key={keyOf(it)}>
                   <span className="cart-name">{nameOf(it)}</span>
-                  <input
-                    className="input qty-input"
-                    type="number"
-                    min="1"
-                    step="1"
-                    aria-label={`장바구니 ${nameOf(it)} 수량`}
-                    value={qty[keyOf(it)]}
-                    onChange={(e) => setOne(it, e.target.value)}
-                  />
+                  {qtyInput(it, `주문서 ${nameOf(it)} 수량`)}
                   <span className="cart-amount">{Number.isInteger(n) ? `${fmt(n * it.unit_price)}원` : '-'}</span>
                   <button type="button" className="link-btn" aria-label={`${nameOf(it)} 빼기`} onClick={() => setOne(it, '')}>
                     ✕
@@ -223,7 +226,7 @@ function OrderPage() {
           </button>
           <div className="cart-sub">
             <button type="button" className="btn btn-sm" disabled={!last} onClick={() => fill(contract, last.lines)}>
-              {last ? `지난 주문 다시 담기 (${last.order_date})` : '지난 주문 없음'}
+              {last ? `지난 주문 그대로 (${last.order_date})` : '지난 주문 없음'}
             </button>
             <button type="button" className="btn btn-sm" disabled={lines.length === 0} onClick={() => setQty({})}>
               비우기

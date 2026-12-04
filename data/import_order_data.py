@@ -6,9 +6,12 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
 
-DATA = Path(__file__).resolve().parent  # C:\study\SEMI\semi\data
-ROOT = DATA.parent                     # C:\study\SEMI\semi
+ROOT = Path(__file__).resolve().parents[1]
 
+SOURCE_DIRS = {
+    "produce_dev": ROOT / "data",
+    "produce_demo_1210": ROOT / "data_demo",
+}
 # backend 폴더 안에 app 패키지가 있으므로 경로를 먼저 등록합니다.
 sys.path.insert(0, str(ROOT / "backend"))
 
@@ -17,7 +20,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.database import engine
 from app.models import Client, CustomerOrder, OrderLine, PriceContract, Product
-
+DATA = SOURCE_DIRS.get(engine.url.database, ROOT / "data")
 
 
 def require(condition, message):
@@ -126,12 +129,22 @@ def load_data():
             require(pkey not in product_names or product_names[pkey] == names,
                     f"{location}: 같은 품종의 이름 불일치")
             product_names[pkey] = names
-            line_key = (oid, line_no)
-            previous = lines.get(line_key)
+            
+            qty = integer(row["qty"], 2**31 - 1)
+            price = integer(row["unit_price"], 2**31 - 1)
+            amount = integer(row["amount"], 2**63 - 1)
+            require(amount == qty * price, f"{location}: 수량 × 단가와 금액 불일치")
+            line_no = integer(row["line_no"], 32767)
 
-            if previous is not None:
+            line = dict(
+                order_id=oid, line_no=line_no, item_code=pkey[0], kind_code=pkey[1],
+                qty=qty, unit_price=price, amount=amount,
+            )
+            line_key = (oid, line_no)
+
+            if line_key in lines:
                 require(
-                    previous == line,
+                    lines[line_key] == line,
                     f"{location}: 같은 주문번호·줄번호의 값이 다릅니다: {line_key}",
                 )
                 continue
@@ -142,16 +155,6 @@ def load_data():
             )
             order_products.add((oid, *pkey))
             lines[line_key] = line
-
-            qty = integer(row["qty"], 2**31 - 1)
-            price = integer(row["unit_price"], 2**31 - 1)
-            amount = integer(row["amount"], 2**63 - 1)
-            require(amount == qty * price, f"{location}: 수량 × 단가와 금액 불일치")
-            line_no = integer(row["line_no"], 32767)
-
-            line = dict(order_id=oid, line_no=line_no, item_code=pkey[0],
-                        kind_code=pkey[1], qty=qty, unit_price=price, amount=amount)
-            put_unique(lines, (oid, line_no), line, location)
 
     require(clients and orders and lines, "적재 대상 거래처 또는 주문이 없습니다")
     for model, items in [(Client, clients), (CustomerOrder, orders), (OrderLine, lines)]:
@@ -236,13 +239,12 @@ def main():
     parser.add_argument("--demo-contracts", action="store_true",
                         help="없는 계약에 대해 시연용 가상 계약 헤더 생성 허용")
     args = parser.parse_args()
+    
     try:
+        require(engine.url.database in SOURCE_DIRS, "대상 DB 이름을 확인하세요.")
+        print(f"입력 폴더: {DATA}")
         clients, orders, lines, names = load_data()
         print(f"CSV: 거래처 {len(clients):,}, 주문 {len(orders):,}, 상세 {len(lines):,}")
-        require(
-            engine.url.database in {"produce_dev", "produce_demo_1210"},
-            "대상 DB 이름을 확인하세요.",
-        )
         print(f"대상 DB: {engine.url.host}:{engine.url.port}/{engine.url.database}")
         if args.demo_contracts:
             print("가상 계약 모드: 없는 계약 헤더만 생성, 확정 시각은 시작일 00:00")

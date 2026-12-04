@@ -193,12 +193,26 @@ def save_forecasts(result, base_date, source_latest):
         conn.execute(insert(table), result.to_dict("records"))
 
 
+
 def main():
     parser = argparse.ArgumentParser(description="2주차 도매가 예측 및 MySQL 저장")
-    parser.add_argument("--data-dir", choices=["data", "data_demo"], default="data_demo")
+
+    expected_dir = {
+        "produce_dev": "data",
+        "produce_demo_1210": "data_demo",
+    }.get(engine.url.database)
+
+    parser.add_argument(
+        "--data-dir",
+        choices=("data", "data_demo"),
+        default=expected_dir or "data",
+    )
     parser.add_argument("--base-date", type=date.fromisoformat, help="기준 날짜 YYYY-MM-DD")
     parser.add_argument("--apply", action="store_true", help="MySQL에 저장")
     args = parser.parse_args()
+
+    if args.apply and args.data_dir != expected_dir:
+        parser.error("DB_NAME과 --data-dir이 일치하는지 확인하세요.")
 
     base_date = args.base_date
     if base_date is None:

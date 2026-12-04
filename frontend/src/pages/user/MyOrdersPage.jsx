@@ -1,32 +1,18 @@
 import { Fragment, useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { cancelOrder, downloadOrderPdf, getOrder, getOrders } from '../../api/user'
+import { cancelOrder, downloadOrderPdf, downloadOrdersPdf, getOrder, getOrders } from '../../api/user'
 import { useAuth } from '../../auth/AuthContext'
+import { saveBlob } from '../../utils/download'
 import { addDays, fmt, nameOf, ORDER_BADGE } from '../../utils/format'
 import './MyOrdersPage.css'
 
+const MAX_PDF = 50 // 한 PDF 로 받을 수 있는 주문 수 (API 48)
 const STATUSES = [
   ['', '전체'],
   ['접수', '접수'],
   ['출고', '출고'],
   ['취소', '취소'],
 ]
-
-// 위 요약 카드: 이번 달(1일~기준일) 주문 금액·출고 전 주문·최근 출고
-async function loadSummary(baseDate) {
-  const [month, pending] = await Promise.all([
-    getOrders({ from: `${baseDate.slice(0, 8)}01`, to: baseDate }),
-    getOrders({ status: '접수' }),
-  ])
-  const live = month.filter((o) => o.status !== '취소')
-  return {
-    monthAmount: live.reduce((sum, o) => sum + o.total_amount, 0),
-    monthCount: live.length,
-    pendingCount: pending.length,
-    pendingAmount: pending.reduce((sum, o) => sum + o.total_amount, 0),
-    lastShipped: month.find((o) => o.status === '출고') ?? null, // 목록은 최근 주문부터
-  }
-}
 
 // SCR-03 내 주문 내역
 function MyOrdersPage() {
@@ -37,11 +23,11 @@ function MyOrdersPage() {
   const [to, setTo] = useState(account.base_date)
   const [status, setStatus] = useState('')
   const [orders, setOrders] = useState(null)
-  const [summary, setSummary] = useState(null)
   const [open, setOpen] = useState(null) // 펼친 주문 번호
   const [details, setDetails] = useState({}) // { 주문 번호: 상세 }
   const [version, setVersion] = useState(0) // 취소 뒤 올려서 다시 받는다
-  const [pdfBusyId, setPdfBusyId] = useState('')
+  const [pdfBusyId, setPdfBusyId] = useState('') // 'bulk' = 여러 건 받는 중
+  const [picked, setPicked] = useState(() => new Set()) // 주문서를 모아 받을 주문 번호
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -53,16 +39,6 @@ function MyOrdersPage() {
       ignore = true
     }
   }, [from, to, status, version])
-
-  useEffect(() => {
-    let ignore = false
-    loadSummary(account.base_date)
-      .then((s) => !ignore && setSummary(s))
-      .catch(() => {}) // 요약은 보조 정보. 실패하면 카드만 비워 둔다
-    return () => {
-      ignore = true
-    }
-  }, [account.base_date, version])
 
   async function toggle(orderId) {
     if (open === orderId) return setOpen(null)
@@ -80,20 +56,35 @@ function MyOrdersPage() {
     setError('')
     setPdfBusyId(orderId)
     try {
-      const blob = await downloadOrderPdf(orderId)
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `주문서_${orderId}.pdf`
-      document.body.appendChild(a)
-      a.click()
-      a.remove()
-      URL.revokeObjectURL(url)
+      saveBlob(await downloadOrderPdf(orderId), `주문서_${orderId}.pdf`)
     } catch (e) {
       setError(e.message)
     } finally {
       setPdfBusyId('')
     }
+  }
+
+  // 고른 주문서를 한 PDF 로 (목록에 보이는 순서대로)
+  async function handleBulkPdf() {
+    const ids = printable.filter((o) => picked.has(o.order_id)).map((o) => o.order_id)
+    setError('')
+    setPdfBusyId('bulk')
+    try {
+      saveBlob(await downloadOrdersPdf(ids), `주문서_${ids.length}건_${ids.at(-1).slice(4, 12)}-${ids[0].slice(4, 12)}.pdf`)
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setPdfBusyId('')
+    }
+  }
+
+  function pick(orderId, on) {
+    setPicked((prev) => {
+      const next = new Set(prev)
+      if (on) next.add(orderId)
+      else next.delete(orderId)
+      return next
+    })
   }
 
   async function handleCancel(orderId) {
@@ -109,12 +100,9 @@ function MyOrdersPage() {
   }
 
   const placed = state?.placed
-  const cards = summary && [
-    ['이번 달 주문', `${fmt(summary.monthAmount)}원`, `${summary.monthCount}건 (취소 제외)`],
-    ['출고 전 주문', `${summary.pendingCount}건`, summary.pendingCount ? `${fmt(summary.pendingAmount)}원 · 아직 취소할 수 있음` : '모두 출고됨'],
-    ['최근 출고', summary.lastShipped?.shipped_date ?? '-', summary.lastShipped ? `${summary.lastShipped.order_id}` : '이번 달 출고 없음'],
-  ]
-
+  const printable = (orders ?? []).filter((o) => o.status !== '취소') // 취소된 주문은 주문서가 없다
+  const pickedCount = printable.filter((o) => picked.has(o.order_id)).length // 필터로 가려진 것은 세지 않는다
+  const allPicked = printable.length > 0 && printable.slice(0, MAX_PDF).every((o) => picked.has(o.order_id))
   return (
     <div className="my-orders">
       {placed && (
@@ -122,16 +110,6 @@ function MyOrdersPage() {
           주문 {placed.order_id}을(를) 접수했습니다. {placed.lines.length}품종 · {fmt(placed.total_amount)}원. 출고 전까지 여기서 취소할 수 있습니다.
         </p>
       )}
-
-      <div className="summary-cards">
-        {(cards ?? []).map(([title, value, sub]) => (
-          <section key={title} className="summary-card">
-            <h2>{title}</h2>
-            <p className="summary-value">{value}</p>
-            <p className="notice">{sub}</p>
-          </section>
-        ))}
-      </div>
 
       <div className="orders-filters">
         <label>
@@ -155,6 +133,24 @@ function MyOrdersPage() {
         </p>
       )}
 
+      <div className="orders-bulk">
+        <span className="notice">
+          {pickedCount ? `${pickedCount}건 선택` : '주문서를 모아 받으려면 왼쪽 칸을 고르세요'}
+          {pickedCount > MAX_PDF && ` · 한 번에 ${MAX_PDF}건까지`}
+        </span>
+        <button type="button" className="btn btn-sm" disabled={!pickedCount} onClick={() => setPicked(new Set())}>
+          선택 해제
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          disabled={!pickedCount || pickedCount > MAX_PDF || pdfBusyId === 'bulk'}
+          onClick={handleBulkPdf}
+        >
+          {pdfBusyId === 'bulk' ? '만드는 중…' : `선택한 주문서 한 PDF로 받기`}
+        </button>
+      </div>
+
       {!orders ? (
         <p>불러오는 중…</p>
       ) : (
@@ -162,6 +158,16 @@ function MyOrdersPage() {
           <table className="table">
             <thead>
               <tr>
+                <th className="orders-check">
+                  <input
+                    type="checkbox"
+                    aria-label={`보이는 주문 전체 선택 (최대 ${MAX_PDF}건)`}
+                    title={`최대 ${MAX_PDF}건`}
+                    checked={allPicked}
+                    disabled={printable.length === 0}
+                    onChange={(e) => setPicked(e.target.checked ? new Set(printable.slice(0, MAX_PDF).map((o) => o.order_id)) : new Set())}
+                  />
+                </th>
                 <th>주문번호</th>
                 <th>주문일</th>
                 <th className="num">품종 수</th>
@@ -177,6 +183,16 @@ function MyOrdersPage() {
                 return (
                   <Fragment key={o.order_id}>
                     <tr className={isOpen ? 'orders-open' : undefined}>
+                      <td className="orders-check">
+                        {o.status !== '취소' && (
+                          <input
+                            type="checkbox"
+                            aria-label={`${o.order_id} 주문서 선택`}
+                            checked={picked.has(o.order_id)}
+                            onChange={(e) => pick(o.order_id, e.target.checked)}
+                          />
+                        )}
+                      </td>
                       <td>
                         <button type="button" className="link-btn" aria-expanded={isOpen} onClick={() => toggle(o.order_id)}>
                           {isOpen ? '▾' : '▸'} {o.order_id}
@@ -204,7 +220,7 @@ function MyOrdersPage() {
                     </tr>
                     {isOpen && (
                       <tr className="orders-detail">
-                        <td colSpan="6">
+                        <td colSpan="7">
                           {!d ? (
                             <p className="notice">불러오는 중…</p>
                           ) : (
@@ -242,7 +258,7 @@ function MyOrdersPage() {
               })}
               {orders.length === 0 && (
                 <tr>
-                  <td colSpan="6">이 기간에 주문이 없습니다</td>
+                  <td colSpan="7">이 기간에 주문이 없습니다</td>
                 </tr>
               )}
             </tbody>

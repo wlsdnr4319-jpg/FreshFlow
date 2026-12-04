@@ -2,8 +2,10 @@ import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import Layout from './layouts/Layout'
 import LoginPage from './pages/LoginPage'
+import UserHomePage from './pages/user/HomePage'
 import OrderPage from './pages/user/OrderPage'
 import MyOrdersPage from './pages/user/MyOrdersPage'
+import UserContractsPage from './pages/user/ContractsPage'
 import RequireRole from './auth/RequireRole'
 
 // admin 화면은 /admin 에 들어올 때만 내려받는다
@@ -11,8 +13,10 @@ const AdminRoutes = lazy(() => import('./AdminRoutes'))
 
 
 const userMenus = [
+  { to: '/user', label: '홈', end: true },
   { to: '/user/order', label: '주문하기' },
   { to: '/user/orders', label: '내 주문 내역' },
+  { to: '/user/contracts', label: '계약 내역' },
 ]
 
 function App() {
@@ -23,9 +27,10 @@ function App() {
 
     <Route element={<RequireRole role="user" />}>
       <Route path="/user" element={<Layout menus={userMenus} />}>
-        <Route index element={<Navigate to="order" replace />} />
+        <Route index element={<UserHomePage />} />
         <Route path="order" element={<OrderPage />} />
         <Route path="orders" element={<MyOrdersPage />} />
+        <Route path="contracts" element={<UserContractsPage />} />
       </Route>
     </Route>
     <Route element={<RequireRole role="admin" />}>

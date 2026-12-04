@@ -1,0 +1,16 @@
+.contracts { display: flex; flex-direction: column; gap: var(--space-4); }
+.contracts .banner { margin: 0; }
+.contracts h2 { margin: 0 0 var(--space-2); font-size: 16px; }
+.contracts h2 .notice { margin-left: var(--space-2); font-size: var(--text-sm); font-weight: 400; }
+
+.contracts-selected td { background: var(--color-primary-soft); }
+.contracts-selected .link-btn { font-weight: 700; }
+.contracts-more { margin-top: var(--space-2); }
+
+.contracts-head { margin-bottom: var(--space-3); }
+.contracts-head h2 { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-1); }
+.contracts-head .notice { margin: 0; }
+
+.contracts-filters { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-3); }
+.contracts-filters .input { margin-left: auto; min-width: 14em; }
+.contracts-stopped td { color: var(--color-text-sub); }

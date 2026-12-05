@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { createOrder, getContract, getOrder, getOrders } from '../../api/user'
+import { createOrder, getContract, getOrder, getOrders, getOrderStats } from '../../api/user'
 import { useAuth } from '../../auth/AuthContext'
 import { addDays, CATEGORIES, fmt, keyOf, matchesKorean, nameOf } from '../../utils/format'
 import './OrderPage.css'
@@ -8,31 +8,39 @@ import './OrderPage.css'
 const daysBetween = (a, b) => Math.round((new Date(b) - new Date(a)) / 86400000)
 const BIG_QTY = 3 // 평소(최근 4주 평균)의 이 배수 이상이면 오타인지 묻는다
 const draftKey = (accountId, contractId) => `order-draft:${accountId}:${contractId}`
+const templatesKey = (accountId) => `order-templates:${accountId}` // 이름 붙여 저장한 주문서 (이 브라우저에만)
+const MAX_TEMPLATES = 10
 
-// 최근 4주 주문 → { favorites: Map(품종 키 → 주문 횟수), usual: Map(품종 키 → 평균 kg), last: 가장 최근 주문, today: 오늘 접수한 주문 }
-// shortcut: 목록 API 에 줄이 없어 주문마다 상세를 부른다 (4주 ≈ 30건). 느려지면 백엔드에 '자주 주문 품종' API 요청
+// 최근 4주 주문 → { favorites: Map(품종 키 → 주문 횟수), usual: Map(품종 키 → 평균 kg), lastQty: Map(품종 키 → { qty, date }),
+//                   last: 가장 최근 주문 상세, today: 오늘 접수한 주문 }
 async function loadHistory(baseDate) {
-  const orders = (await getOrders({ from: addDays(baseDate, -27), to: baseDate })).filter((o) => o.status !== '취소')
-  const details = await Promise.all(orders.map((o) => getOrder(o.order_id)))
-  const favorites = new Map()
-  const sum = new Map()
-  for (const d of details)
-    for (const l of d.lines) {
-      favorites.set(keyOf(l), (favorites.get(keyOf(l)) ?? 0) + 1)
-      sum.set(keyOf(l), (sum.get(keyOf(l)) ?? 0) + l.qty)
-    }
-  const usual = new Map([...sum].map(([k, total]) => [k, Math.round(total / favorites.get(k))]))
-  const today = orders.filter((o) => o.order_date === baseDate && o.status === '접수')
-  return { favorites, usual, last: details[0] ?? null, today } // 목록은 최근 주문부터 온다
+  const range = { from: addDays(baseDate, -27), to: baseDate }
+  const [stats, orders] = await Promise.all([getOrderStats(range), getOrders(range)])
+  const live = orders.filter((o) => o.status !== '취소') // 목록은 최근 주문부터 온다
+  const favorites = new Map(stats.items.map((i) => [keyOf(i), i.order_count]))
+  const usual = new Map(stats.items.map((i) => [keyOf(i), Math.round(i.total_qty / i.order_count)]))
+  const lastQty = new Map(stats.items.map((i) => [keyOf(i), { qty: i.last_qty, date: i.last_date }]))
+  const today = live.filter((o) => o.order_date === baseDate && o.status === '접수')
+  const last = live[0] ? await getOrder(live[0].order_id) : null
+  return { favorites, usual, lastQty, last, today }
 }
 
-// SCR-02 주문하기: 자주 주문하는 품종(접어 둠)·품종 목록, 오른쪽 주문서 목록, 주문 전 확인 창
+const readTemplates = (accountId) => {
+  try {
+    return JSON.parse(localStorage.getItem(templatesKey(accountId)) ?? '[]')
+  } catch {
+    return [] // 깨진 값이면 없는 것으로
+  }
+}
+
+// SCR-02 주문하기: 자주 주문하는 품종(접어 둠)·품종 목록, 오른쪽 주문서, 주문 전 확인 창
 function OrderPage() {
   const navigate = useNavigate()
   const { state } = useLocation() // 내 주문에서 '다시 주문'하면 { fill: 주문 줄 }
   const { account } = useAuth()
   const [contract, setContract] = useState(null)
-  const [history, setHistory] = useState({ favorites: new Map(), usual: new Map(), last: null, today: [] })
+  const [history, setHistory] = useState({ favorites: new Map(), usual: new Map(), lastQty: new Map(), last: null, today: [] })
+  const [templates, setTemplates] = useState(() => readTemplates(account.account_id))
   const [category, setCategory] = useState('전체')
   const [q, setQ] = useState('')
   const [qty, setQty] = useState({}) // { '151-00': '120' } 입력한 글자 그대로
@@ -48,7 +56,7 @@ function OrderPage() {
       .then((c) => {
         if (ignore) return
         setContract(c)
-        if (state?.fill) fill(c, state.fill)
+        if (state?.fill) fill(c, state.fill, state.editing ? `주문 ${state.editing}을(를) 취소했습니다. 고친 뒤 다시 주문하세요. ` : '')
         else restoreDraft(c)
       })
       .catch((e) => !ignore && setLoadError(e.message))
@@ -81,14 +89,14 @@ function OrderPage() {
     setNotice(`작성 중이던 주문서 ${Object.keys(kept).length}품종을 불러왔습니다`)
   }
 
-  // 지난 주문 줄로 주문서 목록을 채운다. 지금 계약에 없는(판매 중단 등) 품종은 빼고 알린다
-  function fill(c, lines) {
+  // 지난 주문 줄로 주문서을 채운다. 지금 계약에 없는(판매 중단 등) 품종은 빼고 알린다
+  function fill(c, lines, prefix = '') {
     const sellable = new Set(c.items.map(keyOf))
     const ok = lines.filter((l) => sellable.has(keyOf(l)))
     const skipped = lines.filter((l) => !sellable.has(keyOf(l)))
     setQty(Object.fromEntries(ok.map((l) => [keyOf(l), String(l.qty)])))
     setNotice(
-      `${ok.length}개 품종을 담았습니다` +
+      `${prefix}${ok.length}개 품종을 담았습니다` +
         (skipped.length ? `. 지금 계약에 없어 뺀 품종: ${skipped.map(nameOf).join(', ')}` : ''),
     )
   }
@@ -97,7 +105,7 @@ function OrderPage() {
   if (!contract) return <p>불러오는 중…</p>
   if (!contract.contract_id) return <p className="banner banner-amber">확정된 계약이 없어 주문할 수 없습니다. 담당자에게 문의해 주세요.</p>
 
-  const { favorites, usual, last, today } = history
+  const { favorites, usual, lastQty, last, today } = history
   const timesOf = (it) => favorites.get(keyOf(it)) ?? 0
   // 평소의 BIG_QTY 배 이상이면 몇 배인지, 아니면 0
   const bigRatio = (it, n) => {
@@ -127,6 +135,22 @@ function OrderPage() {
       onChange={(e) => setOne(it, e.target.value)}
     />
   )
+
+  function writeTemplates(next) {
+    setTemplates(next)
+    localStorage.setItem(templatesKey(account.account_id), JSON.stringify(next))
+  }
+
+  // 지금 주문서을 이름 붙여 저장 (같은 이름이면 덮어씀)
+  function saveTemplate() {
+    const name = window.prompt('저장할 주문서 이름 (예: 월요일 기본)')?.trim()
+    if (!name) return
+    const others = templates.filter((t) => t.name !== name)
+    if (others.length >= MAX_TEMPLATES) return setNotice(`주문서는 ${MAX_TEMPLATES}개까지 저장할 수 있습니다. 안 쓰는 것을 지워 주세요`)
+    const saved = lines.map(({ it, n }) => ({ item_code: it.item_code, kind_code: it.kind_code, item_name: it.item_name, kind_name: it.kind_name, qty: n }))
+    writeTemplates([...others, { name, lines: saved }])
+    setNotice(`'${name}' 주문서(${saved.length}품종)를 저장했습니다`)
+  }
 
   async function submit() {
     setSubmitting(true)
@@ -217,6 +241,7 @@ function OrderPage() {
                   <th>품종</th>
                   <th className="hide-mobile">분류</th>
                   <th className="num">계약가(원/kg)</th>
+                  <th className="num">지난번</th>
                   <th className="num">수량(kg)</th>
                 </tr>
               </thead>
@@ -226,12 +251,36 @@ function OrderPage() {
                     <td>{nameOf(it)}</td>
                     <td className="notice hide-mobile">{it.category}</td>
                     <td className="num">{fmt(it.unit_price)}</td>
+                    <td className="num">
+                      {lastQty.has(keyOf(it)) ? (
+                        <button
+                          type="button"
+                          className="link-btn"
+                          title={`${lastQty.get(keyOf(it)).date} 주문 · 눌러서 같은 수량 담기`}
+                          aria-label={`${nameOf(it)} 지난번 수량 ${lastQty.get(keyOf(it)).qty}kg 담기`}
+                          onClick={() => setOne(it, String(lastQty.get(keyOf(it)).qty))}
+                        >
+                          {fmt(lastQty.get(keyOf(it)).qty)}kg
+                        </button>
+                      ) : (
+                        <span className="notice">-</span>
+                      )}
+                    </td>
                     <td className="num">{qtyInput(it)}</td>
                   </tr>
                 ))}
                 {shown.length === 0 && (
                   <tr>
-                    <td colSpan="4">찾는 품종이 없습니다</td>
+                    <td colSpan="5">
+                      {q.trim() ? (
+                        <>
+                          '{q.trim()}'은(는) 지금 계약에 없는 품종입니다.{' '}
+                          <Link to={`/user/requests?q=${encodeURIComponent(q.trim())}`}>담당자에게 추가 요청하기</Link>
+                        </>
+                      ) : (
+                        '이 분류에는 계약 품종이 없습니다'
+                      )}
+                    </td>
                   </tr>
                 )}
               </tbody>
@@ -239,8 +288,8 @@ function OrderPage() {
           </div>
         </section>
 
-        <aside className="cart" id="order-sheet" aria-label="주문서 목록">
-          <h2>주문서 목록 {lines.length > 0 && <span className="notice">{lines.length}품종</span>}</h2>
+        <aside className="cart" id="order-sheet" aria-label="주문서">
+          <h2>주문서 {lines.length > 0 && <span className="notice">{lines.length}품종</span>}</h2>
           {lines.length === 0 ? (
             <p className="notice">수량을 넣은 품종이 여기에 모입니다</p>
           ) : (
@@ -281,6 +330,38 @@ function OrderPage() {
               비우기
             </button>
           </div>
+          <details className="cart-templates">
+            <summary>
+              저장한 주문서 <strong>{templates.length}개</strong>
+            </summary>
+            {templates.length === 0 ? (
+              <p className="notice">자주 쓰는 품종·수량을 이름 붙여 저장해 두고 한 번에 불러옵니다 (이 브라우저에만 저장)</p>
+            ) : (
+              <ul>
+                {templates.map((t) => (
+                  <li key={t.name}>
+                    <span>
+                      {t.name} <span className="notice">{t.lines.length}품종</span>
+                    </span>
+                    <button type="button" className="btn btn-sm" onClick={() => fill(contract, t.lines, `'${t.name}' 주문서: `)}>
+                      불러오기
+                    </button>
+                    <button
+                      type="button"
+                      className="link-btn"
+                      aria-label={`${t.name} 주문서 지우기`}
+                      onClick={() => window.confirm(`'${t.name}' 주문서를 지울까요?`) && writeTemplates(templates.filter((x) => x.name !== t.name))}
+                    >
+                      ✕
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <button type="button" className="btn btn-sm" disabled={lines.length === 0 || invalid} onClick={saveTemplate}>
+              지금 주문서 저장
+            </button>
+          </details>
         </aside>
       </div>
 

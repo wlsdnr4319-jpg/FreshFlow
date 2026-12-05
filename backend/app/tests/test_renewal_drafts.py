@@ -12,7 +12,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import sessionmaker
 
 from app.core.security import hash_password
-from app.models import Account, AuctionPrice, AuthSession, RefreshToken, Client, DailySales, InventoryLot, PriceContract, PriceContractLine, Product, Setting
+from app.models import Account, AuctionPrice, AuthSession, RefreshToken, Client, CustomerOrder, DailySales, OrderLine, InventoryLot, PriceContract, PriceContractLine, Product, Setting
 from app.models.price_forecast import PriceForecast
 from app.schemas.setting import BaseDateChange
 from app.schemas.user import LoginRequest
@@ -42,7 +42,8 @@ class RenewalDraftTest(fixtures.IsolatedContractMySQL, unittest.TestCase):
     def setUpClass(cls):
         super().setUpClass()
         with cls.test_engine.begin() as conn:
-            for model in (Setting, InventoryLot, DailySales, PriceForecast, PriceContractLine, AuthSession, RefreshToken):
+            for model in (Setting, InventoryLot, DailySales, PriceForecast, PriceContractLine, AuthSession, RefreshToken,
+                          CustomerOrder, OrderLine):
                 model.__table__.create(conn)
         cls.sessions = sessionmaker(cls.test_engine, autoflush=False)
         with cls.sessions.begin() as db:

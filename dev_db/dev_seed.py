@@ -20,6 +20,7 @@ from sqlalchemy import insert, select, text  # noqa: E402
 from app.core.security import hash_password  # noqa: E402
 from app.database import engine  # noqa: E402
 from app.models import Account, AuctionPrice, Client, DailySales, InventoryLot, PriceContract, PriceContractLine, Setting  # noqa: E402
+from app.services.price_contract_service import ordered_product_keys  # noqa: E402
 
 BASE_MARGIN, MIN_MARGIN, SAFETY_RATE = Decimal("0.25"), Decimal("0.10"), Decimal("0.05")
 DEV_PASSWORD = "pass1234"  # 개발용. 실제 시연 DB 에는 쓰지 않는다
@@ -35,8 +36,9 @@ def csv_rows(name):
         return list(csv.DictReader(f))
 
 
-def contract_lines(db, contract_id, margin, ref_date, valid_from):
-    """ref_date 기준 최근 7일 경락가가 있는 품종 = 판매 가능 → 추천가 줄."""
+def contract_lines(db, contract_id, client_id, margin, ref_date, valid_from):
+    """ref_date 기준 최근 7일 경락가가 있는 품종 중 거래처가 최근 4주 동안 주문한 품종 → 추천가 줄."""
+    ordered = ordered_product_keys(db, client_id, ref_date) or ordered_product_keys(db, None, ref_date)
     rows = db.execute(
         select(AuctionPrice.item_code, AuctionPrice.kind_code, AuctionPrice.price).where(
             AuctionPrice.price_date > ref_date - timedelta(days=7), AuctionPrice.price_date <= ref_date
@@ -47,6 +49,8 @@ def contract_lines(db, contract_id, margin, ref_date, valid_from):
         by.setdefault((item, kind), []).append(Decimal(price))
     lines = []
     for (item, kind), prices in sorted(by.items()):
+        if ordered and (item, kind) not in ordered:
+            continue
         p7 = round(sum(prices) / len(prices))
         suggested = round10(max(Decimal(p7) * (1 + margin), Decimal(p7) * Decimal("1.1")))
         lines.append(dict(contract_id=contract_id, item_code=item, kind_code=kind, valid_from=valid_from,
@@ -90,13 +94,13 @@ def main():
             if cur_id not in existing:
                 headers.append(dict(contract_id=cur_id, client_id=cid, start_date=start, end_date=cur_end, status="확정",
                                     confirmed_by="AD-001", confirmed_at=datetime.combine(start, datetime.min.time())))
-            lines += contract_lines(db, cur_id, margin, start - timedelta(days=3) if start == cur_start else start, start)
+            lines += contract_lines(db, cur_id, cid, margin, start - timedelta(days=3) if start == cur_start else start, start)
             if not make_drafts:
                 continue
             next_id = f"CT-{next_start:%Y%m%d}-{cid.replace('-', '')}"
             headers.append(dict(contract_id=next_id, client_id=cid, start_date=next_start,
                                 end_date=next_start + timedelta(days=13), status="초안", confirmed_by=None, confirmed_at=None))
-            lines += contract_lines(db, next_id, margin, BASE_DATE, next_start)
+            lines += contract_lines(db, next_id, cid, margin, BASE_DATE, next_start)
         if headers:
             db.execute(insert(PriceContract), headers)
         db.execute(insert(PriceContractLine), lines)

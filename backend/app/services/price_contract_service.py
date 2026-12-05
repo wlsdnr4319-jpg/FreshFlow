@@ -10,7 +10,9 @@ from sqlalchemy import and_, exists, func, inspect, select
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.models import AuctionPrice, Client, InventoryLot, PriceContract, PriceContractLine, Product, Setting
+from app.models import (
+    AuctionPrice, Client, CustomerOrder, InventoryLot, OrderLine, PriceContract, PriceContractLine, Product, Setting,
+)
 from app.schemas.price_contract import (
     AddedContractItem,
     BulkContractItem,
@@ -33,6 +35,7 @@ if TYPE_CHECKING:
 
 CONTRACT_CYCLE_DAYS = 14
 RENEWAL_DRAFT_LEAD_DAYS = 3
+ORDER_HISTORY_DAYS = 28  # 계약 품종을 고를 때 보는 최근 주문 기간 (계약 2회분)
 
 
 def current_contract_period(contract_start: date, base_date: date) -> tuple[date, date]:
@@ -172,6 +175,30 @@ def sellable_product_keys(db: Session, base_date: date) -> list[tuple[str, str]]
         raise
 
 
+def ordered_product_keys(db: Session, client_id: str | None, base_date: date) -> set[tuple[str, str]]:
+    """최근 ORDER_HISTORY_DAYS 일 동안 취소되지 않은 주문에 나온 품종 (client_id=None 이면 전체 거래처)."""
+    start = base_date - timedelta(days=ORDER_HISTORY_DAYS - 1)
+    stmt = (
+        select(OrderLine.item_code, OrderLine.kind_code).distinct()
+        .join(CustomerOrder, CustomerOrder.order_id == OrderLine.order_id)
+        .where(CustomerOrder.status != "취소", CustomerOrder.order_date.between(start, base_date))
+    )
+    if client_id is not None:
+        stmt = stmt.where(CustomerOrder.client_id == client_id)
+    return {(item, kind) for item, kind in db.execute(stmt)}
+
+
+def contract_product_keys(db: Session, client_id: str, base_date: date) -> list[tuple[str, str]]:
+    """새 계약에 넣을 품종: 판매 가능 품종 중 그 거래처가 최근에 주문한 것.
+
+    주문 이력이 없는 신규 거래처는 전체 거래처의 최근 주문 품종, 주문이 아예 없으면 판매 가능 품종 전부.
+    빠진 품종은 담당자가 '품종 추가'(후보 목록)로 넣는다.
+    """
+    sellable = sellable_product_keys(db, base_date)
+    ordered = ordered_product_keys(db, client_id, base_date) or ordered_product_keys(db, None, base_date)
+    return [key for key in sellable if key in ordered] if ordered else sellable
+
+
 def get_price_forecast(db: Session, base_date: date, item_code: str, kind_code: str) -> "PriceForecast":
     # Keep forecast metadata out of unrelated imports until this query is used.
     from app.models.price_forecast import PriceForecast
@@ -209,7 +236,7 @@ def recommend_product(
 
 def recommend_client_products(db: Session, setting: Setting, client: Client) -> list[ProductRecommendation]:
     recommendations = []
-    for key in sellable_product_keys(db, setting.base_date):
+    for key in contract_product_keys(db, client.client_id, setting.base_date):
         try:
             recommendations.append(recommend_product(db, setting, client, *key))
         except RecommendationError as error:

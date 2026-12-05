@@ -12,9 +12,9 @@ from app.database import SessionLocal, engine
 from app.models import Client, PriceContract, PriceContractLine, Setting
 from app.services.price_contract_service import (
     RecommendationError,
+    contract_product_keys,
     current_contract_period,
     recommend_product,
-    sellable_product_keys,
 )
 
 
@@ -118,7 +118,6 @@ def main():
         start, end = current_contract_period(setting.contract_start, today)
         print(f"대상 DB: {engine.url.database} / 기준일: {today}")
 
-        product_keys = sellable_product_keys(db, today)
         clients = db.scalars(
             select(Client)
             .where(Client.active == 1, Client.created_date <= today)
@@ -130,6 +129,8 @@ def main():
             if contract is None:
                 continue
 
+            # 거래처가 최근 4주 동안 주문한 품종만 (신규 거래처는 전체 거래처 기준)
+            product_keys = contract_product_keys(db, client.client_id, today)
             lines = build_missing_lines(
                 db, setting, client, contract, product_keys, missing_data
             )

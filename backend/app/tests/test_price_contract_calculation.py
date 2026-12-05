@@ -13,7 +13,7 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.database import engine
-from app.models import Account, AuctionPrice, Client, CustomerOrder, InventoryLot, PriceContract, PriceContractLine, Product, Setting
+from app.models import Account, AuctionPrice, Client, CustomerOrder, InventoryLot, OrderLine, PriceContract, PriceContractLine, Product, Setting
 from app.schemas.client import ClientCreate
 from app.services import client_service, price_contract_service as service
 
@@ -118,6 +118,8 @@ class PriceRecommendationMySQLTest(IsolatedContractMySQL, unittest.TestCase):
         with self.test_engine.begin() as conn:
             InventoryLot.__table__.create(conn)
             PriceForecast.__table__.create(conn)
+            CustomerOrder.__table__.create(conn)
+            OrderLine.__table__.create(conn)
         setting = Setting(base_date=BASE, base_margin=D(".25"), min_margin=D(".10"))
         client = Client(margin_adj=D(".03"))
         with Session(self.test_engine) as db:
@@ -163,7 +165,7 @@ class InitialDraftMySQLTest(IsolatedContractMySQL, unittest.TestCase):
 
         super().setUpClass()
         with cls.test_engine.begin() as conn:
-            for model in (Setting, InventoryLot, PriceForecast, PriceContractLine, CustomerOrder):
+            for model in (Setting, InventoryLot, PriceForecast, PriceContractLine, CustomerOrder, OrderLine):
                 model.__table__.create(conn)
         cls.sessions = sessionmaker(cls.test_engine, autoflush=False)
         with cls.sessions.begin() as db:

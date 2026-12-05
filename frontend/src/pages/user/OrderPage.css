@@ -13,7 +13,7 @@
 .order-favs[open] summary { border-bottom: 1px solid var(--color-border); }
 .order-favs .table { margin: 0; }
 
-/* 주문서 목록: 품종 목록을 내려도 보이게 붙여 둔다 */
+/* 주문서: 품종 목록을 내려도 보이게 붙여 둔다 */
 .cart { position: sticky; top: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface); }
 .cart h2 { margin: 0; font-size: 16px; }
 .cart > .notice { margin: 0; }
@@ -37,6 +37,13 @@
 .cart-big { grid-column: 1 / -1; font-size: var(--text-sm); }
 .order-big td { background: var(--color-surface-sub); }
 .order-dialog .banner { margin: 0 0 var(--space-3); }
+
+.cart-templates { border-top: 1px solid var(--color-border); padding-top: var(--space-2); font-size: var(--text-sm); }
+.cart-templates summary { cursor: pointer; }
+.cart-templates ul { margin: var(--space-2) 0; padding: 0; list-style: none; }
+.cart-templates li { display: flex; align-items: center; gap: var(--space-2); padding: 4px 0; }
+.cart-templates li > span { flex: 1; min-width: 0; }
+.cart-templates .notice { margin: var(--space-2) 0; }
 
 /* 휴대폰 (720px 이하): 아래 고정 막대, 검색칸 한 줄 */
 .order-mobile-bar { display: none; }

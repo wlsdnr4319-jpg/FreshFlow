@@ -84,3 +84,9 @@ button { cursor: pointer; }
 .banner-blue { background: #eff6ff; border-color: #bfdbfe; color: #1e40af; }
 .banner-amber { background: #fffbeb; border-color: #fde68a; color: #92400e; }
 .banner-red { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+
+/* 휴대폰에서 숨길 표 칸 (주문에 꼭 필요하지 않은 정보) */
+@media (max-width: 720px) {
+  .hide-mobile { display: none; }
+  .table th, .table td { padding: 8px 6px; }
+}

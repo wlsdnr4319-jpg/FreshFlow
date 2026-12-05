@@ -42,3 +42,19 @@
 .layout-user { color: #4b5563; font-weight: 600; }
 
 .layout-main { padding: var(--space-4); }
+
+/* 휴대폰 (720px 이하): 왼쪽 메뉴를 위쪽 가로 메뉴로, 상단 바는 제목·기준일·로그아웃만 */
+@media (max-width: 720px) {
+  .layout { flex-direction: column; }
+  .layout-nav {
+    position: sticky; top: 0; z-index: 20;
+    width: auto; flex-direction: row; align-items: center; gap: var(--space-1);
+    padding: var(--space-2); overflow-x: auto; white-space: nowrap;
+    border-right: 0; border-bottom: 1px solid var(--color-border);
+  }
+  .layout-brand strong, .layout-role { display: none; }
+  .layout-nav a { padding: 6px 10px; }
+  .layout-top { flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) var(--space-3); }
+  .layout-user { display: none; }
+  .layout-main { padding: var(--space-3); }
+}

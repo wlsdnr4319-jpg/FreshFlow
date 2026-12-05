@@ -173,7 +173,7 @@ function OrderPage() {
                 <thead>
                   <tr>
                     <th>품종</th>
-                    <th className="num">최근 4주 주문</th>
+                    <th className="num hide-mobile">최근 4주 주문</th>
                     <th className="num">평소 수량</th>
                     <th className="num">계약가(원/kg)</th>
                     <th className="num">수량(kg)</th>
@@ -183,7 +183,7 @@ function OrderPage() {
                   {favoriteItems.map((it) => (
                     <tr key={keyOf(it)} className={qty[keyOf(it)] ? 'order-picked' : undefined}>
                       <td>{nameOf(it)}</td>
-                      <td className="num">{timesOf(it)}번</td>
+                      <td className="num hide-mobile">{timesOf(it)}번</td>
                       <td className="num notice">{fmt(usual.get(keyOf(it)))}kg</td>
                       <td className="num">{fmt(it.unit_price)}</td>
                       <td className="num">{qtyInput(it, `자주 주문 ${nameOf(it)} 수량`)}</td>
@@ -215,7 +215,7 @@ function OrderPage() {
               <thead>
                 <tr>
                   <th>품종</th>
-                  <th>분류</th>
+                  <th className="hide-mobile">분류</th>
                   <th className="num">계약가(원/kg)</th>
                   <th className="num">수량(kg)</th>
                 </tr>
@@ -224,7 +224,7 @@ function OrderPage() {
                 {shown.map((it) => (
                   <tr key={keyOf(it)} className={qty[keyOf(it)] ? 'order-picked' : undefined}>
                     <td>{nameOf(it)}</td>
-                    <td className="notice">{it.category}</td>
+                    <td className="notice hide-mobile">{it.category}</td>
                     <td className="num">{fmt(it.unit_price)}</td>
                     <td className="num">{qtyInput(it)}</td>
                   </tr>
@@ -239,7 +239,7 @@ function OrderPage() {
           </div>
         </section>
 
-        <aside className="cart" aria-label="주문서 목록">
+        <aside className="cart" id="order-sheet" aria-label="주문서 목록">
           <h2>주문서 목록 {lines.length > 0 && <span className="notice">{lines.length}품종</span>}</h2>
           {lines.length === 0 ? (
             <p className="notice">수량을 넣은 품종이 여기에 모입니다</p>
@@ -282,6 +282,16 @@ function OrderPage() {
             </button>
           </div>
         </aside>
+      </div>
+
+      {/* 휴대폰: 품종 목록이 길어 주문서가 맨 아래로 밀리므로 총액·주문하기를 화면 아래에 붙여 둔다 */}
+      <div className="order-mobile-bar">
+        <a href="#order-sheet">
+          주문서 {lines.length}품종 · <strong>{fmt(total)}원</strong>
+        </a>
+        <button type="button" className="btn btn-primary" disabled={lines.length === 0 || invalid} onClick={() => dialog.current.showModal()}>
+          주문하기
+        </button>
       </div>
 
       <dialog ref={dialog} className="order-dialog" aria-labelledby="order-dialog-title" onClose={() => setError('')}>

@@ -14,3 +14,7 @@
 .contracts-filters { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-3); }
 .contracts-filters .input { margin-left: auto; min-width: 14em; }
 .contracts-stopped td { color: var(--color-text-sub); }
+
+@media (max-width: 720px) {
+  .contracts-filters .input { flex-basis: 100%; min-width: 0; margin-left: 0; }
+}

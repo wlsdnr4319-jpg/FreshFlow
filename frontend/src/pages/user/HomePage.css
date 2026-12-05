@@ -18,3 +18,9 @@
 .home-section-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: var(--space-2); }
 .home-section-head h2 { margin: 0; font-size: 16px; }
 .home-chart { padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface); }
+
+@media (max-width: 720px) {
+  .home-hero { padding: var(--space-3); }
+  .home-actions, .home-actions .btn { width: 100%; }
+  .home-actions .btn { text-align: center; }
+}

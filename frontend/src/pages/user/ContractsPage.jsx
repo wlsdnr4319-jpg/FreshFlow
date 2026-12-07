@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { downloadContractPdf, getMyContract, getMyContracts } from '../../api/user'
+import { changeText, previousOf, priceChanges } from '../../utils/contracts'
 import { saveBlob } from '../../utils/download'
 import { CATEGORIES, fmt, keyOf, matchesKorean, nameOf } from '../../utils/format'
 import './ContractsPage.css'
@@ -7,6 +8,14 @@ import './ContractsPage.css'
 const LIST_SHOWN = 6 // 계약 목록은 최근 것 몇 개만 먼저
 const STATE_BADGE = { '진행 중': 'badge-green', 예정: 'badge-blue', 종료: 'badge-gray' }
 const mmdd = (date) => date.slice(5)
+// 지난 계약 대비 보기
+const MOVES = [
+  ['', '전체'],
+  ['up', '오른 품종'],
+  ['down', '내린 품종'],
+  ['new', '새 품종'],
+]
+const movedAs = (c) => (c.before == null ? 'new' : c.diff > 0 ? 'up' : c.diff < 0 ? 'down' : '')
 
 // 품종 한 줄의 기간 중 변경 기록 → '12-03 4,200원 · 12-07 판매 중단'
 const changesText = (history) =>
@@ -21,6 +30,8 @@ function ContractsPage() {
   const [showAll, setShowAll] = useState(false)
   const [selected, setSelected] = useState(null) // 고른 계약 번호
   const [detail, setDetail] = useState(null)
+  const [prevDetail, setPrevDetail] = useState(null) // 고른 계약 바로 전 계약 상세 (가격 비교용)
+  const [move, setMove] = useState('')
   const [category, setCategory] = useState('전체')
   const [q, setQ] = useState('')
   const [pdfBusy, setPdfBusy] = useState('')
@@ -43,13 +54,18 @@ function ContractsPage() {
   useEffect(() => {
     if (!selected) return
     let ignore = false
-    getMyContract(selected)
-      .then((d) => !ignore && setDetail(d))
+    const prev = previousOf(list ?? [], selected)
+    Promise.all([getMyContract(selected), prev ? getMyContract(prev.contract_id) : null])
+      .then(([d, p]) => {
+        if (ignore) return
+        setDetail(d)
+        setPrevDetail(p)
+      })
       .catch((e) => !ignore && setError(e.message))
     return () => {
       ignore = true
     }
-  }, [selected])
+  }, [selected, list])
 
   async function downloadPdf(contractId) {
     setError('')
@@ -68,8 +84,13 @@ function ContractsPage() {
 
   const shownList = showAll ? list : list.slice(0, LIST_SHOWN)
   const current = detail?.contract_id === selected ? detail : null // 다른 계약을 고른 직후 예전 상세는 안 보인다
+  // 지난 계약에 줄이 없으면(옛 데이터) 비교하지 않는다
+  const hasPrev = prevDetail?.items.length > 0 && previousOf(list, selected)?.contract_id === prevDetail.contract_id
+  const changes = priceChanges((current?.items ?? []).filter((it) => it.is_active), hasPrev ? prevDetail : null)
+  const moveOf = (it) => (hasPrev && changes.has(keyOf(it)) ? movedAs(changes.get(keyOf(it))) : '')
+  const moveCount = (m) => (current?.items ?? []).filter((it) => moveOf(it) === m).length
   const items = (current?.items ?? []).filter(
-    (it) => (category === '전체' || it.category === category) && matchesKorean(nameOf(it), q),
+    (it) => (category === '전체' || it.category === category) && matchesKorean(nameOf(it), q) && (!move || moveOf(it) === move),
   )
   const changedCount = current?.items.filter((it) => it.history.length > 1).length ?? 0
 
@@ -138,6 +159,7 @@ function ContractsPage() {
               <p className="notice">
                 {current.start_date} ~ {current.end_date} · {current.as_of} 기준 계약가
                 {changedCount > 0 && ` · 기간 중 가격이 바뀐 품종 ${changedCount}개`}
+                {hasPrev && ` · 지난 계약(${prevDetail.start_date} ~ ${prevDetail.end_date}) 끝 값과 비교`}
               </p>
             </div>
 
@@ -151,6 +173,16 @@ function ContractsPage() {
                       {c}
                     </button>
                   ))}
+                  {hasPrev && (
+                    <div className="contracts-moves" role="group" aria-label="지난 계약 대비">
+                      {MOVES.map(([m, label]) => (
+                        <button key={label} type="button" className={m === move ? 'btn btn-sm btn-primary' : 'btn btn-sm'} aria-pressed={m === move} onClick={() => setMove(m)}>
+                          {label}
+                          {m && ` ${moveCount(m)}`}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <input
                     className="input"
                     type="search"
@@ -167,6 +199,7 @@ function ContractsPage() {
                         <th>분류</th>
                         <th>품종</th>
                         <th className="num">계약가(원/kg)</th>
+                        {hasPrev && <th className="num">지난 계약 대비</th>}
                         <th>기간 중 변경</th>
                       </tr>
                     </thead>
@@ -176,6 +209,9 @@ function ContractsPage() {
                           <td className="notice">{it.category}</td>
                           <td>{nameOf(it)}</td>
                           <td className="num">{it.is_active ? fmt(it.unit_price) : <span className="badge badge-gray">판매 중단</span>}</td>
+                          {hasPrev && (
+                            <td className={`num contracts-move-${moveOf(it) || 'same'}`}>{it.is_active ? changeText(changes.get(keyOf(it))) : '-'}</td>
+                          )}
                           <td className="notice">
                             {it.history.length > 1 ? `처음 ${fmt(it.history[0].unit_price)}원 → ${changesText(it.history)}` : '-'}
                           </td>
@@ -183,7 +219,7 @@ function ContractsPage() {
                       ))}
                       {items.length === 0 && (
                         <tr>
-                          <td colSpan="4">찾는 품종이 없습니다</td>
+                          <td colSpan={hasPrev ? 5 : 4}>찾는 품종이 없습니다</td>
                         </tr>
                       )}
                     </tbody>

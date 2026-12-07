@@ -1,0 +1,20 @@
+.requests { display: flex; flex-direction: column; gap: var(--space-4); }
+.requests > .notice, .requests .banner { margin: 0; }
+.requests h2 { margin: 0 0 var(--space-2); font-size: 16px; }
+.requests h2 .notice { margin-left: var(--space-2); font-size: var(--text-sm); font-weight: 400; }
+
+.requests-filters { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-3); }
+.requests-filters .input { margin-left: auto; min-width: 16em; }
+
+.requests-dialog { width: min(30em, calc(100vw - 2 * var(--space-3))); padding: var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface); color: var(--color-text); }
+.requests-dialog::backdrop { background: rgb(0 0 0 / 0.4); }
+.requests-dialog h2 { margin: 0 0 var(--space-3); font-size: 16px; }
+.requests-memo { display: flex; flex-direction: column; gap: var(--space-1); }
+.requests-memo textarea { width: 100%; resize: vertical; }
+.requests-memo .notice { align-self: flex-end; margin: 0; }
+.requests-dialog .banner { margin: var(--space-2) 0; }
+.requests-dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
+
+@media (max-width: 720px) {
+  .requests-filters .input { flex-basis: 100%; min-width: 0; margin-left: 0; }
+}

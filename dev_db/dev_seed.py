@@ -95,6 +95,11 @@ def main():
                 headers.append(dict(contract_id=cur_id, client_id=cid, start_date=start, end_date=cur_end, status="확정",
                                     confirmed_by="AD-001", confirmed_at=datetime.combine(start, datetime.min.time())))
             lines += contract_lines(db, cur_id, cid, margin, start - timedelta(days=3) if start == cur_start else start, start)
+            # 바로 전 계약(주문 적재기가 만든 빈 확정 계약)에도 줄을 넣는다: user 화면의 '지난 계약 대비' 비교용
+            prev_start = cur_start - timedelta(days=CYCLE)
+            prev_id = f"CT-{prev_start:%Y%m%d}-{cid.replace('-', '')}"
+            if prev_id in existing:
+                lines += contract_lines(db, prev_id, cid, margin, prev_start - timedelta(days=3), prev_start)
             if not make_drafts:
                 continue
             next_id = f"CT-{next_start:%Y%m%d}-{cid.replace('-', '')}"

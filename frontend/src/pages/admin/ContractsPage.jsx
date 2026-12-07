@@ -10,6 +10,41 @@ const pct = (rate) => `${Math.round(rate * 1000) / 10}%`
 const won = (n) => (n == null ? '-' : `${fmt(n)}원`)
 const period = (c) => `${c.start_date.slice(5)}~${c.end_date.slice(5)}`
 
+const P7_FALLBACK_TOOLTIP = '검증 결과 가격 변동이 작아 최근 7일 평균(P7)이 모델보다 정확하여 P7을 적용합니다'
+
+function priceDelta(pred, recent) {
+  if (pred == null || !recent) return null
+  const diff = Math.round(((pred - recent) / recent) * 1000) / 10
+  return {
+    cls: diff > 0 ? 'is-up' : diff < 0 ? 'is-down' : 'is-flat',
+    text: diff > 0 ? `▲${diff}%` : diff < 0 ? `▼${Math.abs(diff)}%` : '0%',
+  }
+}
+
+function bufferClass(rate) {
+  if (rate >= 0.2) return 'is-buf-high'
+  if (rate >= 0.15) return 'is-buf-mid'
+  return ''
+}
+
+function PredictedCell({ pred, recent }) {
+  if (pred == null) {
+    return (
+      <span className="contract-p7-fallback" title={P7_FALLBACK_TOOLTIP}>
+        <span>{won(recent)}</span>
+        <span className="badge badge-gray">P7 기준</span>
+      </span>
+    )
+  }
+  const delta = priceDelta(pred, recent)
+  return (
+    <>
+      <span>{won(pred)}</span>
+      {delta && <span className={`contract-delta ${delta.cls}`}>{delta.text}</span>}
+    </>
+  )
+}
+
 const LINE_FILTERS = [
   ['all', '전체', () => true],
   ['predicted', 'P̂2 예측 적용', (l) => l.pred_price != null],
@@ -23,59 +58,91 @@ function LineTable({ contract, action, onPick, query = '', lineFilter = 'all' })
   const allLines = contract.lines.filter((l) => l.current)
   const filterFn = (LINE_FILTERS.find(([k]) => k === lineFilter) ?? LINE_FILTERS[0])[2]
   const lines = allLines.filter((l) => matchesKorean(nameOf(l), query) && filterFn(l))
+  const total = allLines.length
+  const predCount = allLines.filter((l) => l.pred_price != null).length
+  const p7Count = total - predCount
+  const upCount = allLines.filter((l) => l.pred_price != null && l.pred_price > l.recent_price).length
+  const downCount = allLines.filter((l) => l.pred_price != null && l.pred_price < l.recent_price).length
+  const highBufCount = allLines.filter((l) => l.buffer_rate >= 0.15).length
+  const filtered = query.trim() !== '' || lineFilter !== 'all'
+
   return (
     <div>
-      {(query.trim() !== '' || lineFilter !== 'all') && (
-        <p className="notice">표시 {lines.length} / 전체 {allLines.length}종</p>
+      {total > 0 && (
+        <div className="contract-summary">
+          <span>
+            총 <strong>{total}종</strong>
+          </span>
+          <span>
+            P̂2 예측 <strong>{predCount}종</strong>
+          </span>
+          <span>
+            P7 기준 <strong>{p7Count}종</strong>
+          </span>
+          <span className="is-up">
+            상승 예상 <strong>{upCount}종</strong>
+          </span>
+          <span className="is-down">
+            하락 예상 <strong>{downCount}종</strong>
+          </span>
+          {highBufCount > 0 && (
+            <span className="is-buf-mid">
+              완충분 15%↑ <strong>{highBufCount}종</strong>
+            </span>
+          )}
+          {filtered && (
+            <span className="contract-summary-filtered">
+              표시 {lines.length} / {total}종
+            </span>
+          )}
+        </div>
       )}
-      <div className="table-wrap">
-        <table className="table">
+      <div className="table-wrap contract-table-wrap">
+        <table className="table contract-table">
           <thead>
             <tr>
               <th>품종</th>
               <th className="num" title="최근 7일 평균 경락가">최근 7일가(P7)</th>
               <th className="num" title="2주차 예측 도매가">2주차 예측가(P̂2)</th>
               <th className="num">완충분</th>
-              <th className="num">기준원가</th>
-              <th className="num">추천가</th>
-              <th className="num">계약가</th>
-              <th>상태·사유</th>
-              {action && <th>처리</th>}
+              <th className="num col-sub">기준원가</th>
+              <th className="num col-sub">추천가</th>
+              <th className="num col-price">계약가</th>
+              {action && <th className="col-actions">처리</th>}
             </tr>
           </thead>
           <tbody>
             {lines.map((l) => (
-              <tr key={keyOf(l)}>
+              <tr key={keyOf(l)} className={l.is_active === 0 ? 'is-stopped' : undefined}>
                 <td>
                   <button type="button" className="link-btn" onClick={() => onPick(l)}>
                     {nameOf(l)}
                   </button>
-                </td>
-                <td className="num">{won(l.recent_price)}</td>
-                <td className="num">{l.pred_price == null ? <span className="notice">P7 대체</span> : won(l.pred_price)}</td>
-                <td className="num">{pct(l.buffer_rate)}</td>
-                <td className="num">{won(l.base_cost)}</td>
-                <td className="num">{won(l.suggested_price)}</td>
-                <td className="num">
-                  <strong>{won(l.unit_price)}</strong>
-                </td>
-                <td>
                   {l.is_active === 0 && <span className="badge badge-gray">판매 중단</span>}
                   {l.volatile === 1 && <span className="badge badge-red">변동 큼</span>}
                   {l.unit_price !== l.suggested_price && <span className="badge badge-blue">admin 수정</span>}
                   {l.reason && (
-                    <span className="notice">
-                      {' '}
+                    <div className="contract-item-reason">
                       {l.valid_from.slice(5)} {l.reason}
-                    </span>
+                    </div>
                   )}
                 </td>
-                {action && <td>{action(l)}</td>}
+                <td className="num">{won(l.recent_price)}</td>
+                <td className="num">
+                  <PredictedCell pred={l.pred_price} recent={l.recent_price} />
+                </td>
+                <td className={`num ${bufferClass(l.buffer_rate)}`}>{pct(l.buffer_rate)}</td>
+                <td className="num col-sub">{won(l.base_cost)}</td>
+                <td className="num col-sub">{won(l.suggested_price)}</td>
+                <td className="num col-price">
+                  <strong>{won(l.unit_price)}</strong>
+                </td>
+                {action && <td className="col-actions">{action(l)}</td>}
               </tr>
             ))}
             {lines.length === 0 && (
               <tr>
-                <td colSpan={action ? 9 : 8}>{allLines.length === 0 ? '계약 품종이 없습니다' : '조건에 맞는 품종이 없습니다'}</td>
+                <td colSpan={action ? 8 : 7}>{allLines.length === 0 ? '계약 품종이 없습니다' : '조건에 맞는 품종이 없습니다'}</td>
               </tr>
             )}
           </tbody>
@@ -129,7 +196,9 @@ function CandidatePanel({ title, list, action, onClose, children }) {
                 {p.volatile === 1 && <span className="badge badge-red">변동 큼</span>}
               </td>
               <td className="num">{won(p.recent_price)}</td>
-              <td className="num">{p.pred_price == null ? <span className="notice">P7 대체</span> : won(p.pred_price)}</td>
+              <td className="num">
+                <PredictedCell pred={p.pred_price} recent={p.recent_price} />
+              </td>
               <td className="num">{pct(p.buffer_rate)}</td>
               <td className="num">{won(p.suggested_price)}</td>
               <td>{action(p)}</td>
@@ -188,12 +257,14 @@ function ContractsPage() {
     getContracts({ clientId })
       .then(async (list) => {
         const cur = list.find((c) => c.status === '확정' && c.start_date <= today && today <= c.end_date)
-        const nxt = list.find((c) => c.start_date > today)
+        const activeDraft = !cur ? list.find((c) => c.status === '초안' && c.start_date <= today && today <= c.end_date) : null
+        const nxt = activeDraft ?? list.find((c) => c.start_date > today)
         const [curDetail, nextDetail] = await Promise.all([cur && getContract(cur.contract_id), nxt && getContract(nxt.contract_id)])
         if (ignore) return
         setCurrent(curDetail ?? null)
         setNext(nextDetail ?? null)
         if (!curDetail && nextDetail) setSectionTab('next')
+        else if (curDetail && !nextDetail) setSectionTab('current')
       })
       .catch((e) => {
         if (!ignore) setLoadError(e.message)
@@ -248,7 +319,7 @@ function ContractsPage() {
     if (!window.confirm(`${next.contract_id} 초안을 확정할까요? 확정 뒤에는 줄을 고치거나 뺄 수 없습니다`)) return
     run(async () => {
       await confirmContract(next.contract_id)
-      return `${next.contract_id}를 확정했습니다. ${next.start_date}부터 이 가격으로 주문을 받습니다`
+      return `${next.contract_id}를 확정했습니다. ${next.start_date <= today ? '오늘' : next.start_date}부터 이 가격으로 주문을 받습니다`
     })
   }
 
@@ -406,6 +477,8 @@ function ContractsPage() {
 
   const currentCount = current ? current.lines.filter((l) => l.current).length : 0
   const nextCount = next ? next.lines.filter((l) => l.current).length : 0
+  const isCurrentDraft = Boolean(next && next.start_date <= today)
+  const nextLabel = isCurrentDraft ? '이번 기간 초안' : `다음 기간 ${next?.status ?? '계약'}`
 
   return (
     <div>
@@ -428,7 +501,7 @@ function ContractsPage() {
         {current && <span className="badge badge-green">지금 확정: {current.contract_id} ({period(current)})</span>}
         {next && (
           <span className={`badge ${next.status === '초안' ? 'badge-blue' : 'badge-green'}`}>
-            다음 {next.status}: {next.contract_id} ({period(next)})
+            {isCurrentDraft ? '이번 기간 초안' : `다음 ${next.status}`}: {next.contract_id} ({period(next)})
           </span>
         )}
       </div>
@@ -448,7 +521,7 @@ function ContractsPage() {
           aria-pressed={sectionTab === 'next'}
           onClick={() => setSectionTab('next')}
         >
-          다음 기간 {next?.status ?? '계약'} ({nextCount}종)
+          {nextLabel} ({nextCount}종)
         </button>
       </div>
 
@@ -522,13 +595,16 @@ function ContractsPage() {
               <ChangeLog contract={current} />
             </>
           ) : (
-            <p className="notice">오늘 유효한 확정 계약이 없습니다. 이 거래처는 지금 주문할 수 없습니다.</p>
+            <p className="notice">
+              오늘 유효한 확정 계약이 없습니다. 이 거래처는 지금 주문할 수 없습니다.
+              {isCurrentDraft && ' 오른쪽 [이번 기간 초안] 탭에서 초안을 확정해 주세요.'}
+            </p>
           )}
         </section>
       ) : (
         <section className="contract-section">
           <h2>
-            다음 기간 {next?.status ?? '계약'} {next && <span className="notice">{next.contract_id} · {period(next)}</span>}
+            {nextLabel} {next && <span className="notice">{next.contract_id} · {period(next)}</span>}
             {next?.status === '초안' && (
               <button type="button" className="btn btn-primary btn-sm" onClick={confirmNext}>
                 초안 확정

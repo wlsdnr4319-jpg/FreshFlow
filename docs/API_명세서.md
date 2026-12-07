@@ -45,7 +45,7 @@ Nov 27, 2026 · @김진욱
 
 ## API 목록
 
-API는 49개입니다 (42·43번은 박솔원 명세에서 보충, 44·45번은 RTR, 46~49번은 user 계약 내역·문서 받기 2026-12-04). 기능 요구사항 38개가 모두 어느 API에든 들어갑니다. 권한은 공통(로그인한 누구나)·user·admin이고, 담당은 WBS를 따른 제안입니다.
+API는 54개입니다 (42·43번은 박솔원 명세에서 보충, 44·45번은 RTR, 46~49번은 user 계약 내역·문서 받기 2026-12-04, 50~54번은 구매 통계·품종 추가 요청 2026-12-05). 기능 요구사항 38개가 모두 어느 API에든 들어갑니다. 권한은 공통(로그인한 누구나)·user·admin이고, 담당은 WBS를 따른 제안입니다.
 
 | # | 기능 | 메서드 | URL | 요청 값 | 응답 값 | 권한 | REQ | 담당 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -112,6 +112,11 @@ RTR(REQ-48, 리프레시 토큰 순환) API. 2026-12-01 도입 확정:
 | 47 | 내 계약 상세 | GET | `/api/user/contracts/{contract_id}` | 없음 | 품종별 계약가·기간 중 변경 | user | 03 | 김진욱 |
 | 48 | 주문서 여러 건 PDF | GET | `/api/user/order-pdfs?ids=` | 주문 번호(쉼표) | PDF 파일 | user | 06 | 김진욱 |
 | 49 | 계약서 PDF | GET | `/api/user/contracts/{contract_id}/pdf` | 없음 | PDF 파일 | user | 03 | 김진욱 |
+| 50 | 품종별 구매 통계 | GET | `/api/user/order-stats?from=&to=` | 기간 (최대 366일) | 품종별 주문 횟수·수량·금액·마지막 주문, 월별 금액 | user | 05 | 김진욱 |
+| 51 | 요청할 수 있는 품종 | GET | `/api/user/requestable-items` | 없음 | 판매 가능한데 지금 계약에 없는 품종 | user | 12, 13 | 김진욱 |
+| 52 | 내 품종 추가 요청 목록 | GET | `/api/user/item-requests` | 없음 | 요청·상태·담당자 답 | user | 12, 13 | 김진욱 |
+| 53 | 품종 추가 요청 | POST | `/api/user/item-requests` | 품종, 남길 말 | 만든 요청 (201) | user | 12, 13 | 김진욱 |
+| 54 | 품종 추가 요청 목록·처리 | GET, POST | `/api/admin/item-requests?status=`, `/api/admin/item-requests/{request_id}/decision` | 상태 / 반영·거절, 답 | 요청 목록 / 처리한 요청 | admin | 12, 13 | 김진욱 |
 
 ## 인증·계정·거래처
 
@@ -470,6 +475,42 @@ X-CSRF-Protection: 1
 
 - 47번 내용을 PDF로: 계약 번호·거래처·기간·상태·계약가 기준일, 품종별(분류·품종·계약가·비고) 표. 비고에는 판매 중단과 기간 중 변경(`12-03 4,200원`)을 적습니다.
 - 7번과 같이 reportlab과 한글 글꼴(기본 `C:\Windows\Fonts\malgun.ttf`, `ORDER_PDF_FONT`로 바꿈)이 필요합니다. 없으면 503 `PDF_UNAVAILABLE`·`PDF_FONT_UNAVAILABLE`.
+
+### 50. 품종별 구매 통계 (2026-12-05)
+
+`GET /api/user/order-stats?from=2026-11-13&to=2026-12-10`
+
+```json
+{ "from_date": "2026-11-13", "to_date": "2026-12-10", "order_count": 25, "total_amount": 31574030,
+  "items": [ { "item_code": "414", "kind_code": "07", "item_name": "포도", "kind_name": "수입", "category": "과일",
+               "order_count": 5, "total_qty": 484, "total_amount": 5889800, "last_date": "2026-12-07", "last_qty": 125 } ],
+  "months": [ { "month": "2026-11", "amount": 17765010 }, { "month": "2026-12", "amount": 13809020 } ] }
+```
+
+- 내 주문 중 취소를 뺀 것만 셉니다. `items`는 금액 큰 순, `months`는 주문이 있는 달만.
+- `from`·`to` 둘 다 필요합니다. `from > to` 또는 366일을 넘으면 400 `BAD_REQUEST`.
+- 주문하기 화면의 '자주 주문하는 품종'·'지난번 수량'도 이 API(최근 28일)로 계산합니다.
+
+### 51~53. 품종 추가 요청 (user, 2026-12-05)
+
+- 51 `GET /api/user/requestable-items`: 판매 가능 품종 중 내 진행 중 계약에서 판매 중이 아닌 품종. `requested: true`면 처리 전 요청이 이미 있습니다. 가격은 주지 않습니다.
+- 52 `GET /api/user/item-requests`: 내 요청, 처리 전(`요청`) 먼저 그다음 최근 것부터 (최대 200건).
+- 53 `POST /api/user/item-requests` `{ "item_code": "151", "kind_code": "00", "memo": "주 2회 10kg" }` → 201, 52번 한 줄 모양.
+  - 51번 목록에 없는 품종이면 400 `NOT_REQUESTABLE`, 같은 품종의 처리 전 요청이 있으면 409 `DUPLICATE_REQUEST`. `memo`는 200자까지, 생략 가능.
+
+```json
+{ "request_id": 1, "client_id": "CL-001", "client_name": "거래처A", "item_code": "151", "kind_code": "00",
+  "item_name": "고구마", "kind_name": "밤", "category": "서류", "memo": "주 2회 10kg", "status": "요청",
+  "requested_at": "2026-12-05T14:03:11", "handled_at": null, "reply": null }
+```
+
+### 54. 품종 추가 요청 목록·처리 (admin, 2026-12-05)
+
+- `GET /api/admin/item-requests?status=요청`: 모든 거래처 요청 (52번 모양). `status`를 비우면 전체.
+- `POST /api/admin/item-requests/{request_id}/decision` `{ "action": "반영", "reply": "추가했습니다" }`
+  - `반영`: 같은 트랜잭션에서 그 거래처의 진행 중 계약에 20번 추가·재개와 같은 계산(오늘 추천가)으로 넣습니다. 사유는 `거래처 요청 #번호`. 이미 판매 중이면 계약은 그대로 두고 상태만 바꿉니다. 다음 계약 초안에는 넣지 않습니다.
+  - `거절`: 상태와 답만 남깁니다.
+  - 이미 처리한 요청은 409 `ALREADY_HANDLED`, 진행 중 계약이 없으면 409 `NO_CURRENT_CONTRACT`, 예약된 변경이 있는 품종은 409 `FUTURE_ITEM`, 추천가를 못 내는 품종은 400 `NOT_IN_CONTRACT`.
 
 ### 22·23. 전체 주문 목록·상세 (admin)
 

@@ -1,8 +1,13 @@
 # ERD 테이블 정의서
 
-정리일: 2026-12-01 (v2.7, RTR 확정: `auth_session`·`refresh_token`) · 기준: 요구사항 정의서 v3.0, `가상데이터_컬럼정의서.md` · DB: MySQL 8 (utf8mb4)
+정리일: 2026-12-05 (v2.8, 품종 추가 요청 `item_request`) · 기준: 요구사항 정의서 v3.0, `가상데이터_컬럼정의서.md` · DB: MySQL 8 (utf8mb4)
 
 ## 바뀐 점
+
+### v2.8 (2026-12-05): 품종 추가 요청
+
+- **새 테이블 `item_request` (17절):** 계약 품종을 거래처 최근 4주 주문 품종으로 줄이면서(`가격계약_근거.md` 결정 8), 거래처가 계약에 없는 품종을 요청하고 담당자가 반영·거절하는 기록이 필요해졌다. 테이블은 17개(업무 15 + 인증 2).
+- 이미 있는 DB는 `backend/sql/step04_item_request.sql`을 한 번 실행한다.
 
 ### v2.7 (2026-12-01): RTR 확정, 인증 테이블 2개
 
@@ -102,6 +107,9 @@ erDiagram
     price_contract_line ||--o| price_alert_check : "시세 이탈 알림 확인"
     account |o--o{ price_alert_check : "확인한 관리자"
     account ||--o{ auth_session : "로그인 세션"
+    client ||--o{ item_request : "품종 추가 요청"
+    product ||--o{ item_request : ""
+    account |o--o{ item_request : "처리한 관리자"
     auth_session ||--o{ refresh_token : "토큰 갱신 이력"
     product ||--o{ price_contract_line : ""
     client ||--o{ customer_order : "주문"
@@ -204,6 +212,13 @@ erDiagram
         binary session_id FK
         int generation
         binary token_hash UK
+    }
+    item_request {
+        int request_id PK
+        varchar client_id FK
+        varchar item_code FK
+        varchar kind_code FK
+        varchar handled_by FK
     }
 ```
 
@@ -541,6 +556,26 @@ CHECK (used_at IS NULL OR (used_at >= issued_at AND used_at < expires_at))
 - 재사용 감지: 살아 있는 세션에 `used_at`이 있는 토큰이 오면, 그 토큰의 만료와 관계없이 세션을 폐기(`token_reuse`)한다. 폐기를 먼저 커밋한 뒤 401을 돌려준다 (예외로 롤백돼 폐기 기록이 사라지지 않게). 같은 토큰으로 동시에 갱신하면 하나만 성공하고 나머지는 재사용으로 처리된다.
 - 두 테이블 모두 InnoDB. 다른 테이블을 봐야 하는 조건(토큰 만료가 세션 절대 만료를 넘지 않음 등)은 서비스 코드에서 확인한다.
 - 보존 (제안): 세션이 살아 있는 동안은 소모·만료된 토큰도 지우지 않는다 (재사용 감지에 필요). 세션이 끝나고 7일 지나면 `refresh_token` → `auth_session` 순서로 지운다. 정리는 하루 한 번이고 선택이다. 시연 기간에는 하지 않아도 된다.
+- 처음에는 비어 있다. 가상 데이터 CSV는 없다.
+
+## 17. item_request — 품종 추가 요청 (REQ-12, 13, v2.8)
+
+| 컬럼 | 타입 | 키 | NULL | 기본값 | 설명 |
+| --- | --- | --- | --- | --- | --- |
+| request_id | INT AUTO_INCREMENT | PK | N | | |
+| client_id | VARCHAR(10) | FK → client | N | | 요청한 거래처 |
+| item_code | VARCHAR(6) | FK → product | N | | |
+| kind_code | VARCHAR(2) | FK → product | N | | |
+| memo | VARCHAR(200) | | Y | | 거래처가 남긴 말 (필요한 양·시기) |
+| status | ENUM('요청','반영','거절') | | N | '요청' | |
+| requested_at | DATETIME | | N | | 요청 시각 |
+| handled_by | VARCHAR(10) | FK → account (ON DELETE SET NULL) | Y | | 처리한 관리자 |
+| handled_at | DATETIME | | Y | | 처리 시각 |
+| reply | VARCHAR(200) | | Y | | 담당자 답 (거절 사유 등) |
+
+- 인덱스: `(client_id, status)` 내 요청·중복 확인, `(status, requested_at)` admin 처리 대기 목록.
+- 요청할 수 있는 품종: 판매 가능 품종 중 그 거래처의 진행 중 계약에서 판매 중이 아닌 품종. 같은 품종의 `요청` 상태 행이 있으면 또 요청할 수 없다 (서비스에서 확인, 409).
+- 반영: 같은 트랜잭션에서 그 거래처의 진행 중 계약에 API 20 추가·재개와 같은 계산으로 줄을 넣는다 (`reason` = `거래처 요청 #번호`). 이미 판매 중이면 줄은 그대로 두고 상태만 바꾼다. 다음 계약 초안에는 넣지 않는다.
 - 처음에는 비어 있다. 가상 데이터 CSV는 없다.
 
 ## CSV → 테이블

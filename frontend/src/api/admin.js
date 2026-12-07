@@ -78,3 +78,9 @@ export const addToAllContracts = (item) => post('/api/admin/contracts/current/it
 // 42번 (from 기본값은 서버가 정한다)
 export const getPriceHistory = (itemCode, kindCode, { from = '', to = '' } = {}) =>
   api(`/api/admin/products/${itemCode}/${kindCode}/prices${qs({ from, to })}`)
+
+// ── 품종 추가 요청 ──
+// 54번: 목록 (status 비우면 전체, 처리 전 먼저)
+export const getItemRequests = (status = '') => api(`/api/admin/item-requests${qs({ status })}`)
+// 54번: 처리 { action: '반영'|'거절', reply } — 반영하면 그 거래처의 진행 중 계약에 품종이 들어간다
+export const decideItemRequest = (requestId, decision) => post(`/api/admin/item-requests/${requestId}/decision`, decision)

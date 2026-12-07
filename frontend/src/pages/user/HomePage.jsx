@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { getContract, getOrder, getOrders } from '../../api/user'
+import { getContract, getMyContract, getMyContracts, getOrder, getOrders } from '../../api/user'
 import { useAuth } from '../../auth/AuthContext'
-import { addDays, fmt, ORDER_BADGE } from '../../utils/format'
+import { changeText, previousOf, priceChanges } from '../../utils/contracts'
+import { addDays, fmt, keyOf, nameOf, ORDER_BADGE } from '../../utils/format'
 import './HomePage.css'
 
 const RECENT = 5 // 최근 주문 몇 건 보일지
 const MONTHS = 6 // 월별 그래프 개월 수
 const ENDING_DAYS = 3 // 계약이 이만큼 남으면 끝나 간다고 알린다
+const MOVERS = 3 // 지난 계약보다 많이 오른·내린 품종 몇 개씩
 const tickStyle = { fill: 'var(--color-text-sub)', fontSize: 12 }
 const won = (n) => (n >= 10000 ? `${fmt(Math.round(n / 10000))}만` : fmt(n))
 
@@ -21,16 +23,25 @@ function lastMonths(baseDate) {
   })
 }
 const daysBetween = (a, b) => Math.round((new Date(b) - new Date(a)) / 86400000)
+const waitText = (days) => (days > 0 ? `${days}일째 출고 대기` : '오늘 접수')
 
 // 홈에 필요한 것을 한 번에: 계약, 최근 6개월 주문(이번 달·월별), 출고 전 주문, 최근 30일 주문
 async function loadHome(baseDate) {
   const months = lastMonths(baseDate)
-  const [contract, half, pending, recent] = await Promise.all([
+  const [contract, half, pending, recent, contracts] = await Promise.all([
     getContract(),
     getOrders({ from: `${months[0]}-01`, to: baseDate }),
     getOrders({ status: '접수' }),
     getOrders({ from: addDays(baseDate, -29), to: baseDate }),
+    getMyContracts(),
   ])
+  // 지금 계약가를 바로 전 계약 끝 값과 비교 (전 계약이 없으면 비교 안 함)
+  const prev = contract.contract_id ? previousOf(contracts, contract.contract_id) : null
+  const prevDetail = prev ? await getMyContract(prev.contract_id) : null
+  const compare = prevDetail?.items.length > 0 // 지난 계약에 줄이 없으면(옛 데이터) 비교하지 않는다
+  const changes = compare ? priceChanges(contract.items, prevDetail) : new Map()
+  const moved = contract.items.map((it) => ({ it, c: changes.get(keyOf(it)) })).filter(({ c }) => c?.before != null && c.diff !== 0)
+  const byRate = (sign) => moved.filter(({ c }) => Math.sign(c.diff) === sign).sort((a, b) => sign * (b.c.rate - a.c.rate)).slice(0, MOVERS)
   const halfLive = half.filter((o) => o.status !== '취소')
   const live = halfLive.filter((o) => o.order_date.startsWith(baseDate.slice(0, 7)))
   const monthly = months.map((m) => ({
@@ -46,6 +57,7 @@ async function loadHome(baseDate) {
     recent: recent.slice(0, RECENT),
     lastOrderId: recent.find((o) => o.status !== '취소')?.order_id ?? null,
     monthly,
+    movers: compare ? { up: byRate(1), down: byRate(-1), prevStart: prev.start_date } : null,
   }
 }
 
@@ -84,9 +96,16 @@ function HomePage() {
 
   const { contract, pending, lastShipped } = home
   const daysLeft = contract.contract_id ? daysBetween(account.base_date, contract.end_date) : 0
+  const oldest = pending.reduce((max, o) => Math.max(max, daysBetween(o.order_date, account.base_date)), 0) // 가장 오래 기다린 날 수
   const cards = [
     ['이번 달 주문', `${fmt(home.monthAmount)}원`, `${home.monthCount}건 (취소 제외)`],
-    ['출고 전 주문', `${pending.length}건`, pending.length ? `${fmt(pending.reduce((s, o) => s + o.total_amount, 0))}원 · 출고 전까지 취소 가능` : '모두 출고됨'],
+    [
+      '출고 전 주문',
+      `${pending.length}건`,
+      pending.length
+        ? `${fmt(pending.reduce((s, o) => s + o.total_amount, 0))}원 · ${oldest > 0 ? `가장 오래된 주문 ${oldest}일째 대기` : '오늘 접수'}`
+        : '모두 출고됨',
+    ],
     ['최근 출고', lastShipped?.shipped_date ?? '-', lastShipped ? lastShipped.order_id : '최근 30일 출고 없음'],
   ]
 
@@ -137,6 +156,40 @@ function HomePage() {
         ))}
       </div>
 
+      {home.movers && (home.movers.up.length > 0 || home.movers.down.length > 0) && (
+        <section className="home-movers">
+          <div className="home-section-head">
+            <h2>이번 계약 가격 변화</h2>
+            <Link to="/user/contracts">계약 내역에서 전체 보기 →</Link>
+          </div>
+          <p className="notice">지난 계약({home.movers.prevStart} 시작) 끝 값과 비교</p>
+          <div className="home-movers-cols">
+            {[
+              ['많이 오른 품종', home.movers.up, 'up'],
+              ['많이 내린 품종', home.movers.down, 'down'],
+            ].map(([title, rows, cls]) => (
+              <div key={cls}>
+                <h3>{title}</h3>
+                {rows.length === 0 ? (
+                  <p className="notice">없음</p>
+                ) : (
+                  <ul>
+                    {rows.map(({ it, c }) => (
+                      <li key={keyOf(it)}>
+                        <span>{nameOf(it)}</span>
+                        <span className={`home-move-${cls}`}>
+                          {fmt(it.unit_price)}원 {changeText(c)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       <section className="home-chart">
         <div className="home-section-head">
           <h2>월별 주문 금액</h2>
@@ -179,6 +232,7 @@ function HomePage() {
                   <td>
                     <span className={`badge ${ORDER_BADGE[o.status]}`}>{o.status}</span>
                     {o.shipped_date && <span className="notice"> {o.shipped_date}</span>}
+                    {o.status === '접수' && <span className="notice"> {waitText(daysBetween(o.order_date, account.base_date))}</span>}
                   </td>
                 </tr>
               ))}

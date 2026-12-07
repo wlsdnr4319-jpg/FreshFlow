@@ -6,6 +6,8 @@ import UserHomePage from './pages/user/HomePage'
 import OrderPage from './pages/user/OrderPage'
 import MyOrdersPage from './pages/user/MyOrdersPage'
 import UserContractsPage from './pages/user/ContractsPage'
+import StatsPage from './pages/user/StatsPage'
+import RequestsPage from './pages/user/RequestsPage'
 import RequireRole from './auth/RequireRole'
 
 // admin 화면은 /admin 에 들어올 때만 내려받는다
@@ -17,6 +19,8 @@ const userMenus = [
   { to: '/user/order', label: '주문하기' },
   { to: '/user/orders', label: '내 주문 내역' },
   { to: '/user/contracts', label: '계약 내역' },
+  { to: '/user/stats', label: '구매 통계' },
+  { to: '/user/requests', label: '품종 요청' },
 ]
 
 function App() {
@@ -31,6 +35,8 @@ function App() {
         <Route path="order" element={<OrderPage />} />
         <Route path="orders" element={<MyOrdersPage />} />
         <Route path="contracts" element={<UserContractsPage />} />
+        <Route path="stats" element={<StatsPage />} />
+        <Route path="requests" element={<RequestsPage />} />
       </Route>
     </Route>
     <Route element={<RequireRole role="admin" />}>

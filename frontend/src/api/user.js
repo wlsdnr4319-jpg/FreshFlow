@@ -31,3 +31,15 @@ export const downloadOrdersPdf = (orderIds) => apiBlob(`/api/user/order-pdfs${qs
 
 // 49번: 계약서 PDF
 export const downloadContractPdf = (contractId) => apiBlob(`/api/user/contracts/${contractId}/pdf`)
+
+// 50번: 품종별 구매 통계 (취소 제외) { order_count, total_amount, items: [{ ..., order_count, total_qty, total_amount, last_date, last_qty }], months: [{ month, amount }] }
+export const getOrderStats = ({ from, to }) => api(`/api/user/order-stats${qs({ from, to })}`)
+
+// 51번: 요청할 수 있는 품종 (판매 가능한데 지금 계약에 없는 것) [{ item_code, kind_code, item_name, kind_name, category, requested }]
+export const getRequestableItems = () => api('/api/user/requestable-items')
+
+// 52번: 내 품종 추가 요청 [{ request_id, item_name, kind_name, memo, status: '요청'|'반영'|'거절', requested_at, handled_at, reply }]
+export const getItemRequests = () => api('/api/user/item-requests')
+
+// 53번: 품종 추가 요청 { item_code, kind_code, memo }
+export const createItemRequest = (request) => api('/api/user/item-requests', { method: 'POST', body: request })

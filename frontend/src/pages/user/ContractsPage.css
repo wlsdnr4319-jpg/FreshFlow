@@ -15,6 +15,12 @@
 .contracts-filters .input { margin-left: auto; min-width: 14em; }
 .contracts-stopped td { color: var(--color-text-sub); }
 
+.contracts-moves { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; }
+.contracts-move-up { color: #b91c1c; }
+.contracts-move-down { color: #1d4ed8; }
+.contracts-move-new { color: var(--color-primary); }
+.contracts-move-same { color: var(--color-text-sub); }
+
 @media (max-width: 720px) {
   .contracts-filters .input { flex-basis: 100%; min-width: 0; margin-left: 0; }
 }

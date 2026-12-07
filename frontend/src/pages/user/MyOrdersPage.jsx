@@ -2,11 +2,13 @@ import { Fragment, useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { cancelOrder, downloadOrderPdf, downloadOrdersPdf, getOrder, getOrders } from '../../api/user'
 import { useAuth } from '../../auth/AuthContext'
-import { saveBlob } from '../../utils/download'
+import { saveBlob, saveCsv } from '../../utils/download'
 import { addDays, fmt, nameOf, ORDER_BADGE } from '../../utils/format'
 import './MyOrdersPage.css'
 
 const MAX_PDF = 50 // 한 PDF 로 받을 수 있는 주문 수 (API 48)
+const LATE_DAYS = 2 // 접수 뒤 이만큼 지나도 출고 전이면 눈에 띄게
+const daysBetween = (a, b) => Math.round((new Date(b) - new Date(a)) / 86400000)
 
 // 기간 빠른 선택: 기준일로 [시작, 끝] 을 만든다
 const monthStart = (date) => `${date.slice(0, 8)}01`
@@ -18,9 +20,6 @@ const PERIODS = [
   ['최근 3개월', (d) => [addDays(d, -89), d]],
 ]
 
-// 엑셀에서 바로 열리게: BOM + 쉼표 구분, 값에 쉼표·따옴표가 있으면 따옴표로 감싼다
-const csvCell = (v) => (/[",\n]/.test(String(v)) ? `"${String(v).replaceAll('"', '""')}"` : String(v))
-const toCsv = (rows) => '﻿' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n')
 
 const STATUSES = [
   ['', '전체'],
@@ -85,7 +84,7 @@ function MyOrdersPage() {
       ['주문번호', '주문일', '상태', '출고일', '품종 수', '금액(원)'],
       ...orders.map((o) => [o.order_id, o.order_date, o.status, o.shipped_date ?? '', o.line_count, o.total_amount]),
     ]
-    saveBlob(new Blob([toCsv(rows)], { type: 'text/csv;charset=utf-8' }), `주문내역_${from}_${to}${status ? `_${status}` : ''}.csv`)
+    saveCsv(rows, `주문내역_${from}_${to}${status ? `_${status}` : ''}.csv`)
   }
 
   // 고른 주문서를 한 PDF 로 (목록에 보이는 순서대로)
@@ -109,6 +108,20 @@ function MyOrdersPage() {
       else next.delete(orderId)
       return next
     })
+  }
+
+  // 수정 = 품목을 받아 둔 뒤 취소하고, 같은 품목을 담은 주문서로 간다 (주문 수정 API 가 없어 취소 후 새로 주문)
+  async function handleEdit(orderId) {
+    if (!window.confirm(`${orderId} 주문을 취소하고, 같은 품목을 담은 주문서를 엽니다. 고친 뒤 다시 주문하세요.`)) return
+    setError('')
+    try {
+      const d = details[orderId] ?? (await getOrder(orderId))
+      await cancelOrder(orderId)
+      navigate('/user/order', { state: { fill: d.lines, editing: orderId } })
+    } catch (e) {
+      setError(`수정하지 못했습니다: ${e.message}`)
+      setVersion((v) => v + 1) // 취소는 됐는데 이동 전에 실패했을 수 있어 목록을 다시 받는다
+    }
   }
 
   async function handleCancel(orderId) {
@@ -257,6 +270,7 @@ function MyOrdersPage() {
                       <td>
                         <span className={`badge ${ORDER_BADGE[o.status]}`}>{o.status}</span>
                         {o.shipped_date && <span className="notice"> {o.shipped_date}</span>}
+                        {o.status === '접수' && <WaitDays days={daysBetween(o.order_date, account.base_date)} />}
                       </td>
                       <td className="orders-actions">
                         {o.status !== '취소' && (
@@ -265,9 +279,14 @@ function MyOrdersPage() {
                           </button>
                         )}
                         {o.status === '접수' && (
-                          <button className="btn btn-danger btn-sm" type="button" onClick={() => handleCancel(o.order_id)}>
-                            취소
-                          </button>
+                          <>
+                            <button className="btn btn-sm" type="button" onClick={() => handleEdit(o.order_id)}>
+                              수정
+                            </button>
+                            <button className="btn btn-danger btn-sm" type="button" onClick={() => handleCancel(o.order_id)}>
+                              취소
+                            </button>
+                          </>
                         )}
                       </td>
                     </tr>
@@ -320,6 +339,12 @@ function MyOrdersPage() {
       )}
     </div>
   )
+}
+
+// 접수 뒤 출고까지 기다린 날 수. 오래되면 경고색
+function WaitDays({ days }) {
+  if (days <= 0) return <span className="notice"> 오늘 접수</span>
+  return <span className={days >= LATE_DAYS ? 'warn' : 'notice'}> {days}일째 출고 대기</span>
 }
 
 export default MyOrdersPage

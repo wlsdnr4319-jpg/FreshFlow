@@ -247,8 +247,13 @@ X-CSRF-Protection: 1
 
 // 응답 200
 { "base_date": "2026-10-31", "drafts_created": 0,
-  "lots_discarded": 4, "discarded_qty": 210 }
+  "lots_discarded": 4, "discarded_qty": 210,
+  "contracts_confirmed": 0, "lots_added": 0, "orders_added": 0, "orders_shipped": 0, "ship_failed": 0 }
 ```
+
+- 시연 DB(`demo_stage_*` 테이블이 있는 DB, 2026-12-07)에서는 지난 날짜부터 새 날짜까지 **하루씩** 아래를 돌리고 합계를 돌려줍니다. 그 밖의 DB 에서는 뒤 5칸이 0입니다.
+  - 그날 경락가 반영 → 아래 1·2 (예측값을 먼저 만들고 초안) → 그날 시작하는 초안 자동 확정 → 그날 입고 로트·주문(그 계약가로) 넣기 → 데이터상 그날 출고할 주문을 24번과 같은 코드로 출고(재고 부족이면 `ship_failed`, 접수로 남김) → 재고 있는 품종의 그날 일별 행 채우기.
+  - 2026-12-10(시연 끝)을 넘는 날짜는 시작 전에 400 `BAD_DATE`.
 
 날짜를 바꾸면 서버가 그 자리에서 두 가지를 돌립니다. 알림·예측·추천은 조회할 때 새 날짜로 계산하므로 따로 할 일이 없습니다.
 

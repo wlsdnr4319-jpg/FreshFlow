@@ -85,7 +85,10 @@ function SettingsPage() {
     run(async () => {
       const r = await setBaseDate(date)
       await reloadAccount() // 상단 기준일 칩을 새 날짜로
-      return `기준 날짜를 ${r.base_date}로 옮겼습니다. 계약 초안 ${r.drafts_created}건 생성, 입고 ${r.lots_discarded}건(${r.discarded_qty}kg) 폐기`
+      const replay = r.orders_added || r.lots_added || r.orders_shipped || r.contracts_confirmed // 시연 DB 만
+        ? `. 시연 데이터: 입고 ${r.lots_added}건, 주문 ${r.orders_added}건, 출고 ${r.orders_shipped}건${r.ship_failed ? `(재고 부족 ${r.ship_failed}건은 접수로 남김)` : ''}, 계약 자동 확정 ${r.contracts_confirmed}건`
+        : ''
+      return `기준 날짜를 ${r.base_date}로 옮겼습니다. 계약 초안 ${r.drafts_created}건 생성, 입고 ${r.lots_discarded}건(${r.discarded_qty}kg) 폐기${replay}`
     })
   }
 

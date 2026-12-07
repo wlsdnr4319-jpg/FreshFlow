@@ -18,7 +18,7 @@ from app.models.setting import Setting
 
 BASE_DATES = {
     "produce_dev": date(2026, 11, 16),
-    "produce_demo_1210": date(2026, 12, 10),
+    "produce_demo_1210": date(2026, 11, 16),  # 시연 시작일. 12-10 까지 설정 화면에서 넘긴다
 }
 
 

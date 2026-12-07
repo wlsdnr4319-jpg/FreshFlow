@@ -104,6 +104,10 @@ def main():
 
     jobs = []
     if args.inventory_sales or not (args.sales_forecast or args.price_forecast):
+        if args.db == "produce_demo_1210":
+            # CSV 의 남은 재고는 12-10 값이라 시작일(11-16) 시연 DB 와 맞지 않는다
+            parser.error("시연 DB 의 입고·일별 집계는 dev_db/build_demo_db.py 가 시작일 시점으로 넣습니다. "
+                         "예측 CSV 만 넣으려면 --sales-forecast / --price-forecast 를 쓰세요")
         source = SOURCE_DIRS[args.db]
         jobs.extend([
             (InventoryLot.__table__, source / "입고_로트.csv"),

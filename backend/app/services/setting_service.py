@@ -150,12 +150,19 @@ def _ensure_forecasts_for_date(db: Session, target: date) -> None:
 
 
 def change_base_date(sessions: sessionmaker, request: BaseDateChange) -> BaseDateChangeResult:
+    from app.services import demo_replay_service  # 시연 DB 면 사이 날짜 데이터를 하루씩 들인다
+
     try:
+        with sessions() as db:
+            replay = demo_replay_service.enabled(db)
+        if replay:
+            return demo_replay_service.advance(sessions, request.base_date)
         with sessions.begin() as db:
             discarded = stage_base_date_change(db, request)
             setting = _get_setting(db)
-            drafts_created = stage_renewal_drafts(db, setting)
+            # 갱신 초안 추천가가 새 기준일의 예측값을 쓰므로 예측값을 먼저 만든다
             _ensure_forecasts_for_date(db, discarded.base_date)
+            drafts_created = stage_renewal_drafts(db, setting)
             return BaseDateChangeResult(**discarded.model_dump(), drafts_created=drafts_created)
     except RecommendationError as error:
         raise recommendation_http_error(error) from None

@@ -88,6 +88,8 @@ def main():
         existing = {r[0] for r in db.execute(select(PriceContract.contract_id))}
         headers, lines = [], []
         for cid, _, adj, created in clients:
+            if created > BASE_DATE:  # 기준일 뒤에 등록되는 거래처 (시연 DB 는 그날 들어옴)
+                continue
             margin = BASE_MARGIN + Decimal(adj)
             start = max(cur_start, created)
             cur_id = f"CT-{start:%Y%m%d}-{cid.replace('-', '')}"

@@ -49,3 +49,9 @@ class BaseDateDiscardResult(BaseModel):
 
 class BaseDateChangeResult(BaseDateDiscardResult):
     drafts_created: int
+    # 시연 DB 에서만 0 이 아님: 넘긴 날들의 시연 데이터를 들인 결과
+    contracts_confirmed: int = 0
+    lots_added: int = 0
+    orders_added: int = 0
+    orders_shipped: int = 0
+    ship_failed: int = 0

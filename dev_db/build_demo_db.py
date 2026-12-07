@@ -1,11 +1,12 @@
 """시연 데이터(data_demo/, ~2026-12-10)로 로컬 DB 를 한 번에 만든다. 시작 기준일은 2026-11-16.
 
 DB 이름은 backend/app/.env 의 DB_NAME (예: produce_demo_1210). 그 DB 가 이미 있으면 멈춘다.
-순서: DB·테이블 → 마스터(품종·경락가) → 거래처·주문 → 모델 가격 예측(ml) → 설정·계정·계약 상세·입고·일별 집계 → 시작일로 맞추기 → 임시 판매 예측.
+순서: DB·테이블 → 마스터(품종·경락가) → 거래처·주문 → 모델 가격 예측(ml) → 설정·계정·계약 상세·입고·일별 집계 → 시작일로 맞추기 → 모델 판매 예측(ml).
 시작일 뒤 데이터는 demo_stage_* 에 두고, 설정 화면에서 기준일을 넘기면 하루씩 들어온다 (demo_replay_service).
 팀 적재 스크립트(data/마스터_적재.py, data/import_order_data.py)는 data/·produce_dev·거래처 A~C 로
 고정이라, 고치지 않고 불러와서 폴더·DB 이름·거래처 D 만 바꿔 돌린다.
 실행 (FreshFlow 폴더에서): backend\\.venv\\Scripts\\python dev_db\\build_demo_db.py
+기존 DB를 지우고 처음부터 다시 만들려면 --reset 옵션을 추가한다.
 """
 import runpy
 import sys
@@ -15,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 HERE = Path(__file__).resolve().parent
 DEMO = ROOT / "data_demo"
 START = "2026-11-16"  # 시연 시작 기준일 (끝은 setting_service.DEMO_END_DATE 2026-12-10)
+RESET = "--reset" in sys.argv[1:]
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT / "data"))
 
@@ -46,7 +48,11 @@ if not DB or DB == "produce_dev":
 server = create_engine(DATABASE_URL.set(database="mysql"))  # set(database=None) 은 안 바뀜
 with server.begin() as c:
     if c.execute(text("SHOW DATABASES LIKE :d"), {"d": DB}).first():
-        sys.exit(f"{DB} 가 이미 있습니다. 다시 만들려면 MySQL 에서 DROP DATABASE {DB}; 한 뒤 다시 실행하세요")
+        if RESET:
+            c.execute(text(f"DROP DATABASE `{DB}`"))
+            print(f"기존 {DB} 삭제 (--reset)")
+        else:
+            sys.exit(f"{DB} 가 이미 있습니다. 다시 만들려면 --reset 옵션을 붙이거나 MySQL 에서 DROP DATABASE {DB}; 한 뒤 다시 실행하세요")
     c.execute(text(f"CREATE DATABASE `{DB}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"))
 Base.metadata.create_all(engine)
 print(f"[1/7] {DB}: 테이블 {len(Base.metadata.tables)}개")
@@ -92,13 +98,23 @@ while day <= DEMO_END_DATE:
     day += timedelta(days=1)
 print(f"[4/7] 모델 가격 예측 {first} ~ {DEMO_END_DATE}: {n:,}건")
 
-# 5·6·7. 설정·계정·계약 상세·입고·일별 집계 → 시작일로 맞추기 → 임시 예측(판매, 가격은 모델 값 없을 때만)
+# 5·6·7. 설정·계정·계약 상세·입고·일별 집계 → 시작일로 맞추기 → 모델 판매 예측(ml)
 print("[5/7] 설정·계정·계약 상세·입고·일별 집계")
 sys.argv = ["x", "data_demo", START]
 runpy.run_path(str(HERE / "dev_seed.py"), run_name="__main__")
 print(f"[6/7] {START} 시점으로 맞추기 (뒤 데이터는 날짜를 넘길 때 들어옴)")
 sys.argv = ["x", "data_demo", START]
 runpy.run_path(str(HERE / "demo_rewind.py"), run_name="__main__")
-print("[7/7] 임시 판매 예측")
-runpy.run_path(str(HERE / "dev_seed_forecast.py"), run_name="__main__")
-print(f"끝. {DB} 준비 완료 (계정 admin, client_a~d / 비밀번호 pass1234)")
+
+import run_sales_forecast as sf  # noqa: E402
+
+orders_df, clients_df = sf.read_input_data(DEMO)
+sales_bundle = joblib.load(sf.MODEL_PATH)
+day, sales_n = date.fromisoformat(START), 0
+while day <= DEMO_END_DATE:
+    sales_result, _ = sf.predict_sales(orders_df, clients_df, day, sales_bundle)
+    sf.save_predictions(sales_result, day, check_setting_date=False)
+    sales_n += len(sales_result)
+    day += timedelta(days=1)
+print(f"[7/7] 모델 판매 예측 {START} ~ {DEMO_END_DATE}: {sales_n:,}건")
+print(f"끝. {DB} 준비 완료 (기준일 {START} / 가격예측 {n:,}건 / 판매예측 {sales_n:,}건 / 계정 admin, client_a~d · 비밀번호 pass1234)")

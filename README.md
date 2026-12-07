@@ -48,10 +48,10 @@ RTR_ALLOWED_ORIGINS=http://localhost:5173
 backend\.venv\Scripts\python dev_db\build_demo_db.py
 ```
 
-`.env` 의 `DB_NAME` 으로 DB 를 새로 만들고 시연 데이터를 넣습니다. 3~5분 걸립니다 (모델 가격 예측 포함).
+`.env` 의 `DB_NAME` 으로 DB 를 새로 만들고 시연 데이터를 넣습니다. 2~4분 걸립니다 (모델 가격·판매 예측 포함).
 마지막 줄이 `끝. produce_demo_1210 준비 완료` 면 성공입니다.
 
-- 들어가는 것: 품종 135, 경락가 약 15만 행, 거래처 4곳(A·B·C·D), 주문 2,898건, 입고 건, 일별 판매·폐기, 지금 기간 확정 계약, 모델 가격 예측(11-13~12-10), 임시 판매 예측
+- 들어가는 것: 품종 135, 경락가 약 15만 행, 거래처 4곳(A·B·C·D), 주문 2,898건, 입고 건, 일별 판매·폐기, 지금 기간 확정 계약, 모델 가격 예측(11-13~12-10), 모델 판매 예측(11-16~12-10)
 - 이미 같은 이름의 DB 가 있으면 아무것도 하지 않고 멈춥니다 (아래 '처음부터 다시').
 
 ### 4. 백엔드 실행 (터미널 1)
@@ -93,17 +93,19 @@ http://localhost:5173 을 엽니다. 프론트는 `/api` 요청을 8000 번 백�
   - 거래처C 는 12-07 에 등록됩니다 (첫 계약도 그날 자동 확정).
   - 뒤 데이터는 `demo_stage_*` 테이블에 있다가 날짜를 넘길 때 옮겨집니다 (`backend/app/services/demo_replay_service.py`). 뒤로는 못 돌립니다.
 - **가격 예측은 모델 값**입니다. DB 를 만들 때 `ml/run_price_forecast.py` 모델로 11-13~12-10 날마다 그날까지 경락가로만 예측해 넣습니다 (`model_version = produce_price_w2_lgbm`). 계약가·갱신 초안도 이 예측값으로 계산합니다. 모델이 P7 이 낫다고 본 품종은 'P7 기준' 으로 나옵니다.
-- **판매 예측은 임시값**입니다 (거래처·품종별 최근 28일 주문량 평균, 시작일만).
+- **판매 예측도 모델 값**입니다. DB 를 만들 때 `ml/run_sales_forecast.py` 모델로 11-16~12-10 날마다 그날까지 주문 데이터로 예측해 넣습니다.
 - **화면에서 한 일은 DB 에 그대로 남습니다** (출고, 취소, 거래처 등록, 계약 수정 등). 처음 상태로 돌리려면 아래처럼 다시 만듭니다.
 - 기준 날짜 옮기기(`PUT /api/admin/settings/base-date`), 주문서 PDF(`GET /api/user/orders/{order_id}/pdf`), 대시보드 분류·거래처별 그래프는 백엔드·프론트 모두 연동되어 있습니다. (과거 주문 CSV 일괄 업로드 화면만 별도 관리용)
 
 ## 처음부터 다시
 
-MySQL 에서 DB 를 지우고 3번을 다시 합니다.
+`--reset` 옵션으로 한 번에 다시 만들 수 있습니다.
 
-```sql
-DROP DATABASE produce_demo_1210;
+```powershell
+backend\.venv\Scripts\python dev_db\build_demo_db.py --reset
 ```
+
+또는 MySQL 에서 직접 `DROP DATABASE produce_demo_1210;` 한 뒤 3번을 다시 실행합니다.
 
 ## 자주 막히는 곳
 

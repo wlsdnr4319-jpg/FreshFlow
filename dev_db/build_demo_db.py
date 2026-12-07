@@ -1,7 +1,7 @@
 """시연 데이터(data_demo/, ~2026-12-10)로 로컬 DB 를 한 번에 만든다. 시작 기준일은 2026-11-16.
 
 DB 이름은 backend/app/.env 의 DB_NAME (예: produce_demo_1210). 그 DB 가 이미 있으면 멈춘다.
-순서: DB·테이블 → 마스터(품종·경락가) → 거래처·주문 → 설정·계정·계약 상세·입고·일별 집계 → 시작일로 맞추기 → 임시 예측값.
+순서: DB·테이블 → 마스터(품종·경락가) → 거래처·주문 → 모델 가격 예측(ml) → 설정·계정·계약 상세·입고·일별 집계 → 시작일로 맞추기 → 임시 판매 예측.
 시작일 뒤 데이터는 demo_stage_* 에 두고, 설정 화면에서 기준일을 넘기면 하루씩 들어온다 (demo_replay_service).
 팀 적재 스크립트(data/마스터_적재.py, data/import_order_data.py)는 data/·produce_dev·거래처 A~C 로
 고정이라, 고치지 않고 불러와서 폴더·DB 이름·거래처 D 만 바꿔 돌린다.
@@ -49,14 +49,14 @@ with server.begin() as c:
         sys.exit(f"{DB} 가 이미 있습니다. 다시 만들려면 MySQL 에서 DROP DATABASE {DB}; 한 뒤 다시 실행하세요")
     c.execute(text(f"CREATE DATABASE `{DB}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"))
 Base.metadata.create_all(engine)
-print(f"[1/6] {DB}: 테이블 {len(Base.metadata.tables)}개")
+print(f"[1/7] {DB}: 테이블 {len(Base.metadata.tables)}개")
 
 # 2. 마스터
 import 마스터_적재 as master  # noqa: E402
 
 master.DATA_DIR = DEMO
 sys.argv = ["x", "--apply"]
-print("[2/6] 마스터")
+print("[2/7] 마스터")
 if master.main() != 0:
     sys.exit("마스터 적재 실패")
 
@@ -68,17 +68,37 @@ exec(compile(src, "import_order_data.py", "exec"), ns)
 ns["DATA"] = DEMO
 ns["SOURCE_DIRS"][DB] = DEMO  # 적재기는 아는 DB 이름만 받는다
 sys.argv = ["x", "--apply", "--demo-contracts"]
-print("[3/6] 거래처·주문")
+print("[3/7] 거래처·주문")
 if ns["main"]() != 0:
     sys.exit("거래처·주문 적재 실패")
 
-# 4·5·6. 설정·계정·계약 상세·입고·일별 집계 → 시작일로 맞추기 → 임시 예측
-print("[4/6] 설정·계정·계약 상세·입고·일별 집계")
+# 4. 모델 가격 예측 (시작 계약 기준일 3일 전 ~ 시연 끝). 경락가가 다 들어 있을 때 날마다 그날까지 경락가로만 예측
+#    날짜를 넘기면 이 예측값을 쓴다 (없는 날만 setting_service 가 P7 로 채움)
+sys.path.insert(0, str(ROOT / "ml"))
+import joblib  # noqa: E402
+import pandas as pd  # noqa: E402
+import run_price_forecast as pf  # noqa: E402
+from datetime import date, timedelta  # noqa: E402
+from app.services.setting_service import DEMO_END_DATE  # noqa: E402
+
+first = date.fromisoformat(START) - timedelta(days=3)  # dev_seed 의 시작 계약 줄 기준일
+all_prices, bundle = pf.load_prices("data_demo", pd.Timestamp(DEMO_END_DATE)), joblib.load(pf.MODEL_PATH)
+day, n = first, 0
+while day <= DEMO_END_DATE:
+    sub = all_prices.loc[all_prices["date"] <= pd.Timestamp(day)]
+    result = pf.forecast_prices(sub, day, bundle)
+    pf.save_forecasts(result, day, sub["date"].max().date(), check_setting_date=False)
+    n += len(result)
+    day += timedelta(days=1)
+print(f"[4/7] 모델 가격 예측 {first} ~ {DEMO_END_DATE}: {n:,}건")
+
+# 5·6·7. 설정·계정·계약 상세·입고·일별 집계 → 시작일로 맞추기 → 임시 예측(판매, 가격은 모델 값 없을 때만)
+print("[5/7] 설정·계정·계약 상세·입고·일별 집계")
 sys.argv = ["x", "data_demo", START]
 runpy.run_path(str(HERE / "dev_seed.py"), run_name="__main__")
-print(f"[5/6] {START} 시점으로 맞추기 (뒤 데이터는 날짜를 넘길 때 들어옴)")
+print(f"[6/7] {START} 시점으로 맞추기 (뒤 데이터는 날짜를 넘길 때 들어옴)")
 sys.argv = ["x", "data_demo", START]
 runpy.run_path(str(HERE / "demo_rewind.py"), run_name="__main__")
-print("[6/6] 임시 예측값")
+print("[7/7] 임시 판매 예측")
 runpy.run_path(str(HERE / "dev_seed_forecast.py"), run_name="__main__")
 print(f"끝. {DB} 준비 완료 (계정 admin, client_a~d / 비밀번호 pass1234)")

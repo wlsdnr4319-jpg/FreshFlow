@@ -20,7 +20,8 @@ from sqlalchemy import insert, select, text  # noqa: E402
 from app.core.security import hash_password  # noqa: E402
 from app.database import engine  # noqa: E402
 from app.models import Account, AuctionPrice, Client, DailySales, InventoryLot, PriceContract, PriceContractLine, Setting  # noqa: E402
-from app.services.price_contract_service import ordered_product_keys  # noqa: E402
+from app.models.price_forecast import PriceForecast  # noqa: E402
+from app.services.price_contract_service import calculate_recommended_price, ordered_product_keys  # noqa: E402
 
 BASE_MARGIN, MIN_MARGIN, SAFETY_RATE = Decimal("0.25"), Decimal("0.10"), Decimal("0.05")
 DEV_PASSWORD = "pass1234"  # 개발용. 실제 시연 DB 에는 쓰지 않는다
@@ -44,6 +45,9 @@ def contract_lines(db, contract_id, client_id, margin, ref_date, valid_from):
             AuctionPrice.price_date > ref_date - timedelta(days=7), AuctionPrice.price_date <= ref_date
         )
     ).all()
+    forecasts = {(f.item_code, f.kind_code): f for f in db.execute(  # Core 연결이라 칸을 직접 고른다
+        select(PriceForecast.item_code, PriceForecast.kind_code, PriceForecast.pred_price, PriceForecast.buffer_rate,
+               PriceForecast.use_model, PriceForecast.volatile).where(PriceForecast.base_date == ref_date))}
     by = {}
     for item, kind, price in rows:
         by.setdefault((item, kind), []).append(Decimal(price))
@@ -52,10 +56,18 @@ def contract_lines(db, contract_id, client_id, margin, ref_date, valid_from):
         if ordered and (item, kind) not in ordered:
             continue
         p7 = round(sum(prices) / len(prices))
-        suggested = round10(max(Decimal(p7) * (1 + margin), Decimal(p7) * Decimal("1.1")))
+        f = forecasts.get((item, kind))
+        if f:  # 모델 예측값이 있으면 화면 계약 초안과 같은 계산 (P̂2·완충분)
+            c = calculate_recommended_price(p7=Decimal(p7), pred_price=f.pred_price, buffer_rate=f.buffer_rate,
+                                            use_model=f.use_model, volatile=f.volatile, base_margin=margin,
+                                            margin_adj=Decimal("0"), min_margin=MIN_MARGIN)
+            price = dict(pred_price=c.pred_price, buffer_rate=c.buffer_rate, base_cost=c.base_cost,
+                         suggested_price=c.suggested_price, volatile=c.volatile)
+        else:
+            suggested = round10(max(Decimal(p7) * (1 + margin), Decimal(p7) * Decimal("1.1")))
+            price = dict(pred_price=None, buffer_rate=Decimal("0"), base_cost=p7, suggested_price=suggested, volatile=0)
         lines.append(dict(contract_id=contract_id, item_code=item, kind_code=kind, valid_from=valid_from,
-                          recent_price=p7, pred_price=None, buffer_rate=Decimal("0"), base_cost=p7,
-                          suggested_price=suggested, unit_price=suggested, volatile=0, reason=None,
+                          recent_price=p7, **price, unit_price=price["suggested_price"], reason=None,
                           changed_by=None, is_active=1, changed_at=datetime.combine(ref_date, datetime.min.time())))
     return lines
 

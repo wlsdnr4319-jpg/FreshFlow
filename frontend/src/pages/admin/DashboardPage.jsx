@@ -138,7 +138,7 @@ function DashboardPage() {
 
   const cards = [
     { title: '어제 매출', value: `${fmt(s.yesterday_sales)}원`, sub: `출고 ${s.yesterday_ship_count}건`, to: '/admin/orders?status=출고' },
-    { title: '이번 달 폐기 손실', value: `${fmt(s.month_discard_loss)}원`, sub: `로트 ${s.month_discard_lots}건`, to: '/admin/inventory?tab=lots' },
+    { title: '이번 달 폐기 손실', value: `${fmt(s.month_discard_loss)}원`, sub: `로트 ${s.month_discard_lots}건`, to: '/admin/inventory?tab=discards' },
     { title: '출고 대기 주문', value: `${s.pending_orders}건`, sub: `재고 부족 ${s.short_orders}건`, to: '/admin/orders?status=접수' },
     { title: '소비기한 임박 로트', value: `${s.expiring_lots}건`, sub: '2일 이내', to: '/admin/inventory?filter=expiring' },
   ]

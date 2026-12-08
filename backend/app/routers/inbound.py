@@ -50,6 +50,7 @@ def list_lots(
     from_date: Annotated[date | None, Query(alias="from")] = None,
     to_date: Annotated[date | None, Query(alias="to")] = None,
     remaining: bool = False,
+    discarded: bool = False,
 ) -> list[LotItem]:
     return inbound_service.list_lots(
         db,
@@ -58,6 +59,7 @@ def list_lots(
         from_date=from_date,
         to_date=to_date,
         remaining=remaining,
+        discarded=discarded,
     )
 
 

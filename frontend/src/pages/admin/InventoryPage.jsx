@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { getInventory, getInventoryLots } from '../../api/admin'
 import { CATEGORIES, fmt, keyOf, matchesKorean, nameOf } from '../../utils/format'
+import DiscardsTab from './DiscardsTab'
 import LotsTab from './LotsTab'
 import './InventoryPage.css'
 
@@ -53,7 +54,7 @@ function compareRows(a, b, sortBy, sortDir) {
 }
 
 function InventoryPage() {
-  // 홈/대시보드에서 ?item=253-00, ?filter=expiring|short, ?tab=lots 로 들어올 수 있다
+  // 홈/대시보드에서 ?item=253-00, ?filter=expiring|short, ?tab=lots|discards 로 들어올 수 있다
   const [params] = useSearchParams()
   const [rows, setRows] = useState(null)
   const [category, setCategory] = useState('전체')
@@ -66,7 +67,7 @@ function InventoryPage() {
   const [lots, setLots] = useState([])
   const [lotsLoading, setLotsLoading] = useState(false)
   const [loadError, setLoadError] = useState('')
-  const [tab, setTab] = useState(() => (params.get('tab') === 'lots' ? '입고 로트' : '품종별 재고'))
+  const [tab, setTab] = useState(() => ({ lots: '입고 로트', discards: '폐기 내역' })[params.get('tab')] ?? '품종별 재고')
 
   // 탭을 바꿀 때마다 다시 받는다 (입고 로트 탭에서 고친 내용이 보이게)
   useEffect(() => {
@@ -154,7 +155,7 @@ function InventoryPage() {
   return (
     <div>
       <div className="tabs">
-        {['품종별 재고', '입고 로트'].map((t) => (
+        {['품종별 재고', '입고 로트', '폐기 내역'].map((t) => (
           <button
             key={t}
             type="button"
@@ -172,6 +173,8 @@ function InventoryPage() {
 
       {tab === '입고 로트' ? (
         <LotsTab />
+      ) : tab === '폐기 내역' ? (
+        <DiscardsTab />
       ) : (
         <>
           <div className="inv-summary">

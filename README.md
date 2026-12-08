@@ -152,6 +152,7 @@ DB 를 지우고 3번을 다시 합니다. MySQL 에서 직접 `DROP DATABASE pr
 | --- | --- |
 | `Access denied for user 'root'` | `.env` 의 `DB_PASSWORD`·`DB_PORT` 가 내 MySQL 과 다름 |
 | `Unknown database` | 3번(DB 만들기)을 아직 안 함, 또는 `.env` 의 `DB_NAME` 오타 |
+| `can't open file ...\dev_db\build_demo_db.py` 또는 다른 프로젝트의 `.venv` 파이썬이 실행됨 | `backend` 폴더 안이나 다른 가상환경이 켜진 상태에서 실행함. `deactivate` 후 FreshFlow 폴더에서 `backend\.venv\Scripts\python ...` 처럼 경로를 붙여 실행 |
 | `'backend' 모듈을 로드할 수 없습니다` | FreshFlow 폴더가 아닌 곳에서 실행함. `cd` 로 FreshFlow 폴더에 들어간 뒤 다시 실행 |
 | `produce_demo_1210 가 이미 있습니다` | 3번 명령 끝에 `--reset` 을 붙여 다시 실행 |
 | DB 만들 때 `컴퓨터 환경변수 DB_NAME=... 가 우선합니다` | Windows 환경 변수에 `DB_NAME` 이 있어 `.env` 보다 먼저 읽힘. 환경 변수를 지우거나, 그 터미널에서 `$env:DB_NAME='produce_demo_1210'` 한 뒤 실행 (백엔드 실행 터미널도 같음) |

@@ -10,8 +10,9 @@ export const getInventory = ({ category = '', q = '' } = {}) => api(`/api/admin/
 // 30번
 export const getInventoryLots = (itemCode, kindCode) => api(`/api/admin/inventory/${itemCode}/${kindCode}`)
 // 27번
-export const getLots = ({ from = '', to = '', remaining = false } = {}) =>
-  api(`/api/admin/lots${qs({ from, to, remaining: remaining ? 'true' : '' })}`)
+// discarded = true 면 폐기된 건만, 기간은 폐기일 기준
+export const getLots = ({ from = '', to = '', remaining = false, discarded = false } = {}) =>
+  api(`/api/admin/lots${qs({ from, to, remaining: remaining ? 'true' : '', discarded: discarded ? 'true' : '' })}`)
 // 28번
 export const updateLotExpire = (lotId, expireDate) => patch(`/api/admin/lots/${lotId}`, { expire_date: expireDate })
 // 26번. 400 이면 err.errors = [{ row, message }], 409 LOT_DUPLICATE 면 err.duplicates → confirm=true 로 다시 보낸다

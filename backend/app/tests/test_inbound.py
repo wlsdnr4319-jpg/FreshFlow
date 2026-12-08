@@ -1,7 +1,7 @@
 import asyncio
 import json
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from unittest.mock import patch
 from urllib.parse import urlencode
 
@@ -405,6 +405,29 @@ class InboundHTTPTest(unittest.TestCase):
         )
         self.assertEqual(status, 400)
         self.assertEqual(body["detail"]["code"], "BAD_DATE")
+
+    def test_list_lots_discarded_by_discard_date(self):
+        def lot(lot_id, auction, discarded_qty, discarded_date):
+            return InventoryLot(lot_id=lot_id, item_code="151", kind_code="00", auction_date=auction,
+                                expire_date=auction + timedelta(days=5), in_qty=100, in_price=3000,
+                                total_amount=300000, current_qty=0, discarded_qty=discarded_qty,
+                                discarded_date=discarded_date)
+
+        self.db.add_all([
+            lot("LOT-20261001-000001", date(2026, 10, 1), 40, date(2026, 10, 7)),   # 입고는 기간 밖, 폐기는 안
+            lot("LOT-20261020-000001", date(2026, 10, 20), 10, date(2026, 10, 26)),
+            lot("LOT-20261021-000001", date(2026, 10, 21), 0, None),                 # 다 팔림
+            lot("LOT-20260901-000001", date(2026, 9, 1), 5, date(2026, 9, 7)),      # 폐기도 기간 밖
+        ])
+        self.db.commit()
+
+        status, rows = self._request(
+            "GET", "/api/admin/lots", token=self.admin_token,
+            query_params={"from": "2026-10-05", "to": "2026-10-30", "discarded": "true"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual([r["lot_id"] for r in rows], ["LOT-20261020-000001", "LOT-20261001-000001"])
+        self.assertEqual(rows[1]["discarded_qty"], 40)
 
     def test_update_lot_expire_date_rules(self):
         self.db.add_all(

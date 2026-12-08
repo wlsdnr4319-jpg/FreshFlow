@@ -1,6 +1,6 @@
 """개발용 DB 나머지 적재 (팀 스크립트가 안 넣는 것): 운영 설정·계정·계약 상세·입고 로트·일별 집계.
 
-build_demo_db.py 가 마스터·거래처·주문을 넣은 뒤 부른다 (직접 실행: python dev_db/dev_seed.py data_demo 2026-12-10).
+build_demo_db.py 가 마스터·거래처·주문을 넣은 뒤 부른다 (직접 실행: python dev_db/dev_seed.py data 2026-12-07).
 계약가는 모델 없이(P̂2 = P7, 완충분 0) REQ-11 식으로 계산한다.
 shortcut: 가격 예측(price_forecast)·판매 예측(sales_forecast)은 넣지 않는다 (dev_seed_forecast.py 가 임시값).
 """
@@ -11,8 +11,8 @@ from decimal import Decimal
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA = ROOT / (sys.argv[1] if len(sys.argv) > 1 else "data_demo")
-BASE_DATE = date.fromisoformat(sys.argv[2]) if len(sys.argv) > 2 else date(2026, 12, 10)
+DATA = ROOT / (sys.argv[1] if len(sys.argv) > 1 else "data")
+BASE_DATE = date.fromisoformat(sys.argv[2]) if len(sys.argv) > 2 else date(2026, 12, 7)
 sys.path.insert(0, str(ROOT / "backend"))
 
 from sqlalchemy import insert, select, text  # noqa: E402

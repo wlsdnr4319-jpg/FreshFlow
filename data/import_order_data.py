@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 SOURCE_DIRS = {
     "produce_dev": ROOT / "data",
-    "produce_demo_1210": ROOT / "data_demo",
+    "produce_demo_1210": ROOT / "data",
 }
 # backend 폴더 안에 app 패키지가 있으므로 경로를 먼저 등록합니다.
 sys.path.insert(0, str(ROOT / "backend"))

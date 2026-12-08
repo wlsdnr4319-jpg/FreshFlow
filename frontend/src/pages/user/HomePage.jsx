@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { getContract, getMyContract, getMyContracts, getOrder, getOrders } from '../../api/user'
 import { useAuth } from '../../auth/AuthContext'
+import FreshFlowPet from '../../components/mascot/FreshFlowPet'
 import { changeText, previousOf, priceChanges } from '../../utils/contracts'
 import { addDays, fmt, keyOf, nameOf, ORDER_BADGE } from '../../utils/format'
 import './HomePage.css'
@@ -123,18 +124,23 @@ function HomePage() {
         </p>
       )}
       <section className="home-hero">
-        <div>
-          <p className="notice">{account.client_name}</p>
-          <h2>{account.name} 님, 안녕하세요</h2>
-          {contract.contract_id ? (
-            <p>
-              이번 계약 <strong>{contract.start_date} ~ {contract.end_date}</strong> · {daysLeft > 0 ? `${daysLeft}일 남음` : '오늘 마지막 날'} ·
-              주문 가능 품종 {contract.items.length}개
-            </p>
-          ) : (
-            <p className="warn">확정된 계약이 없어 지금은 주문할 수 없습니다. 담당자에게 문의해 주세요.</p>
-          )}
-          <p className="notice">17시 이후 주문은 다음 날 거래 확정·배송됩니다</p>
+        <div className="home-hero-lead">
+          <div className="home-hero-mascot" aria-hidden="true">
+            <FreshFlowPet size={134} />
+          </div>
+          <div>
+            <p className="notice">{account.client_name}</p>
+            <h2>{account.name} 님, 안녕하세요</h2>
+            {contract.contract_id ? (
+              <p>
+                이번 계약 <strong>{contract.start_date} ~ {contract.end_date}</strong> · {daysLeft > 0 ? `${daysLeft}일 남음` : '오늘 마지막 날'} ·
+                주문 가능 품종 {contract.items.length}개
+              </p>
+            ) : (
+              <p className="warn">확정된 계약이 없어 지금은 주문할 수 없습니다. 담당자에게 문의해 주세요.</p>
+            )}
+            <p className="notice">17시 이후 주문은 다음 날 거래 확정·배송됩니다</p>
+          </div>
         </div>
         <div className="home-actions">
           <Link className={`btn btn-primary${contract.contract_id ? '' : ' is-disabled'}`} to="/user/order" aria-disabled={!contract.contract_id}>

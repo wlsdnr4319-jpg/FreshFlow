@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { matchPath, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
+import FreshFlowPet from '../components/mascot/FreshFlowPet'
 import './Layout.css'
 
 const weekday = (date) => '일월화수목금토'[new Date(date).getUTCDay()]
@@ -27,12 +28,16 @@ function Layout({ menus }) {
     <div className="layout">
       <nav className="layout-nav">
         <div className="layout-brand">
-          <span className="brand-logo" aria-hidden="true">🌿</span>
-          <strong>FreshFlow</strong>
+          <div className="brand-mascot" aria-hidden="true">
+            <FreshFlowPet size={104} />
+          </div>
+          <div className="brand-text">
+            <strong>FreshFlow</strong>
+            <span className="layout-role">
+              {account.client_name ?? '관리자'} · {account.account_id}
+            </span>
+          </div>
         </div>
-        <p className="layout-role">
-          {account.client_name ?? '관리자'} · {account.account_id}
-        </p>
         {menus.map((m) => (
           <NavLink key={m.to} to={m.to} end={m.end}>
             {m.label}

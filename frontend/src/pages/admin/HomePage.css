@@ -4,6 +4,51 @@
   gap: var(--space-4);
 }
 
+.admin-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 12px var(--space-3);
+  border: 1px solid #d9ece0;
+  border-radius: var(--radius);
+  background: #f3faf5;
+}
+
+.admin-hero-lead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.admin-hero-mascot {
+  width: 74px;
+  height: 70px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+}
+
+.admin-hero-text h2 {
+  margin: 0 0 2px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.admin-hero-text .notice {
+  margin: 0;
+}
+
+.admin-hero .btn {
+  text-decoration: none;
+  white-space: nowrap;
+}
+
 .home-cards {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

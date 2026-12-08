@@ -18,6 +18,7 @@ from app.routers.client import router as client_router
 from app.routers.dashboard import router as dashboard_router
 from app.routers.inbound import router as inbound_router
 from app.routers.inventory import router as inventory_router
+from app.routers.notification import router as notification_router
 
 from app.routers.price import admin_router as admin_price_router
 from app.routers.price import router as product_router
@@ -64,6 +65,7 @@ app.include_router(user_extra_router)
 app.include_router(admin_item_request_router)
 app.include_router(admin_order_router)
 app.include_router(admin_planning_router)
+app.include_router(notification_router)
 
 def _declared_field_path(annotation, location: tuple) -> str:
     """Keep declared names and list indexes, excluding client-supplied keys."""

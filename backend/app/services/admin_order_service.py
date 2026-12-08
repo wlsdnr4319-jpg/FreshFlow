@@ -28,6 +28,7 @@ from app.schemas.order_detail import (
     OrderStatus,
 )
 from app.services.inbound_service import get_base_date
+from app.services.notification_service import create_notification
 from app.services.order_detail_service import _order_error, _parse_order_date
 
 
@@ -366,6 +367,15 @@ def ship_order(sessions: sessionmaker, order_id: str) -> ShipOrderResponse:
             order.status = "출고"
             order.shipped_date = today
 
+            create_notification(
+                db,
+                target_role="user",
+                target_client_id=order.client_id,
+                event_type="ORDER_SHIPPED",
+                order_id=order.order_id,
+                message=f"주문 {order.order_id}이(가) 출고 처리되었습니다.",
+            )
+
             return ShipOrderResponse(
                 order_id=order.order_id,
                 status="출고",
@@ -393,6 +403,14 @@ def cancel_order(sessions: sessionmaker, order_id: str) -> OrderCancelResponse:
 
             if order.status == "접수":
                 order.status = "취소"
+                create_notification(
+                    db,
+                    target_role="user",
+                    target_client_id=order.client_id,
+                    event_type="ORDER_CANCELLED",
+                    order_id=order.order_id,
+                    message=f"주문 {order.order_id}이(가) 관리자에 의해 취소되었습니다.",
+                )
 
             return OrderCancelResponse(order_id=order.order_id, status="취소")
 

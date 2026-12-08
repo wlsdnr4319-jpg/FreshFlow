@@ -125,20 +125,17 @@ function RequestsPage() {
           <input className="input" type="search" placeholder="품종명·초성 검색" aria-label="품종 검색" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         <div className="table-wrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>품종</th>
-                <th>분류</th>
-                <th>요청</th>
-              </tr>
-            </thead>
-            <tbody>
+          {shown.length === 0 ? (
+            <p className="requests-empty">
+              {q.trim() ? `'${q.trim()}'은(는) 이미 계약에 있거나 지금 공급할 수 없는 품종입니다` : '요청할 수 있는 품종이 없습니다'}
+            </p>
+          ) : (
+            <div className="requests-catalog-grid">
               {shown.map((it) => (
-                <tr key={keyOf(it)}>
-                  <td>{nameOf(it)}</td>
-                  <td className="notice">{it.category}</td>
-                  <td>
+                <div key={keyOf(it)} className="requests-catalog-row">
+                  <span className="requests-catalog-name">{nameOf(it)}</span>
+                  <span className="notice requests-catalog-cat">{it.category}</span>
+                  <span className="requests-catalog-action">
                     {it.requested ? (
                       <span className="badge badge-amber">요청함</span>
                     ) : (
@@ -146,18 +143,11 @@ function RequestsPage() {
                         추가 요청
                       </button>
                     )}
-                  </td>
-                </tr>
+                  </span>
+                </div>
               ))}
-              {shown.length === 0 && (
-                <tr>
-                  <td colSpan="3">
-                    {q.trim() ? `'${q.trim()}'은(는) 이미 계약에 있거나 지금 공급할 수 없는 품종입니다` : '요청할 수 있는 품종이 없습니다'}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+            </div>
+          )}
         </div>
       </section>
 

@@ -161,16 +161,16 @@ function ForecastPage() {
         </span>
       </div>
 
-      <table className="table">
+      <table className="table forecast-table">
         <thead>
           <tr>
             <th>우선순위</th>
             <th>품종</th>
-            <th className="num">추천 발주량</th>
-            <th className="num">내일 예측 판매량</th>
-            <th className="num">쓸 수 있는 재고</th>
-            <th className="num">안전 재고({safetyPct}%)</th>
-            <th className="num">2주차 도매가 (오늘 대비)</th>
+            <th className="num fc-col-rec">추천 발주량</th>
+            <th className="num fc-col-num">내일 예측 판매량</th>
+            <th className="num fc-col-stock">현재 재고</th>
+            <th className="num fc-col-num">안전 재고({safetyPct}%)</th>
+            <th className="num fc-col-price">2주차 도매가 (오늘 대비)</th>
           </tr>
         </thead>
         <tbody>
@@ -194,19 +194,19 @@ function ForecastPage() {
                       {nameOf(r)}
                     </button>
                   </td>
-                  <td className="num">
+                  <td className="num fc-col-rec">
                     {r.recommend_qty > 0 ? (
                       <strong className="fc-recommend-val">{fmt(r.recommend_qty)}kg</strong>
                     ) : (
                       <span className="badge badge-gray">살 필요 없음</span>
                     )}
                   </td>
-                  <td className={`num ${r.pred_qty === 0 ? 'num-zero' : ''}`}>{fmt(r.pred_qty)}kg</td>
-                  <td className={`num ${r.available_qty < 0 ? 'warn' : r.available_qty === 0 ? 'num-zero' : ''}`}>
+                  <td className={`num fc-col-num ${r.pred_qty === 0 ? 'num-zero' : ''}`}>{fmt(r.pred_qty)}kg</td>
+                  <td className={`num fc-col-stock ${r.available_qty < 0 ? 'warn' : r.available_qty === 0 ? 'num-zero' : ''}`}>
                     {fmt(r.available_qty)}kg
                   </td>
-                  <td className={`num ${r.safety_qty === 0 ? 'num-zero' : ''}`}>{fmt(r.safety_qty)}kg</td>
-                  <td className="num">
+                  <td className={`num fc-col-num ${r.safety_qty === 0 ? 'num-zero' : ''}`}>{fmt(r.safety_qty)}kg</td>
+                  <td className="num fc-col-price">
                     {p ? (
                       <>
                         {fmt(p.pred_price)}원{' '}

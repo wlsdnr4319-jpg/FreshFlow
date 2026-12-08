@@ -6,6 +6,7 @@ from app.models.customer_order import CustomerOrder
 from app.models.daily_sales import DailySales
 from app.models.inventory_lot import InventoryLot
 from app.models.item_request import ItemRequest
+from app.models.notification import Notification
 from app.models.order_line import OrderLine
 from app.models.price_alert_check import PriceAlertCheck
 from app.models.price_contract import PriceContract
@@ -25,6 +26,7 @@ __all__ = [
     "DailySales",
     "InventoryLot",
     "ItemRequest",
+    "Notification",
     "OrderLine",
     "PriceAlertCheck",
     "PriceContract",

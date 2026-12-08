@@ -13,20 +13,12 @@ from datetime import date, timedelta
 from pathlib import Path
 
 DATA_DIR = Path(__file__).resolve().parent
-BASE_DATE = date(2026, 10, 30)
+BASE_DATE = date(2026, 12, 7)
 SEED = 42
 BUFFER_MIN = 1.05
 BUFFER_MAX = 1.25
 
-# 입고_판매폐기_CSV_만들기.md 3절: 소비기한 내 마스터 가격이 없어 채울 수 없는 출고 6줄
-EXCLUDED_UNFILLABLE_LINES = {
-    ("ORD-20250107-0001", 2),
-    ("ORD-20251009-0002", 4),
-    ("ORD-20251009-0002", 11),
-    ("ORD-20260609-0002", 10),
-    ("ORD-20261001-0002", 18),
-    ("ORD-20261019-0002", 2),
-}
+EXCLUDED_UNFILLABLE_LINES: set[tuple[str, int]] = set()
 
 LOT_HEADERS = [
     "lot_id",
@@ -197,49 +189,55 @@ def apply_showcase_qty(
     pending_qty: int,
     has_later_price_by_base: bool,
 ) -> int:
-    """10-26~10-30 기간에 시연용(임박·당일만료폐기·재고부족·선입선출) 상황을 확정적으로 만든다."""
-    # 1) 당일 만료(expire_date == 2026-10-30, 하루 넘기면 자동 폐기): 애느타리버섯(315-01, shelf=4)
-    if key == ("315", "01") and d == date(2026, 10, 26):
-        return max(default_qty, needed + 25)
-    if key == ("315", "01") and date(2026, 10, 27) <= d <= date(2026, 10, 30):
-        return needed
+    """12-03~12-07 기간에 시연용(임박·당일만료폐기·재고부족·선입선출) 상황을 확정적으로 만든다."""
+    # 1) 당일 만료(expire_date == 2026-12-07): 만가닥버섯(J1706-00, shelf=4)
+    if key == ("J1706", "00"):
+        if d == date(2026, 12, 3):
+            cover_base = calc_needed_qty(active_lots, d, BASE_DATE, ship_days)
+            return max(default_qty, cover_base + pending_qty + 15)
+        if date(2026, 12, 4) <= d <= date(2026, 12, 7):
+            return 0
 
-    # 2) 소비기한 임박 D-1 (expire_date == 2026-10-31): 대추방울토마토(422-02, shelf=4)
-    if key == ("422", "02") and d == date(2026, 10, 27):
-        return max(default_qty, needed + 95 + 25)
-    if key == ("422", "02") and date(2026, 10, 28) <= d <= date(2026, 10, 30):
-        return needed
+    # 2) 소비기한 임박 D-1 (expire_date == 2026-12-08): 방울토마토(422-01, shelf=4)
+    if key == ("422", "01"):
+        if d == date(2026, 12, 4):
+            cover_base = calc_needed_qty(active_lots, d, BASE_DATE, ship_days)
+            return max(default_qty, cover_base + pending_qty + 25)
+        if date(2026, 12, 5) <= d <= date(2026, 12, 7):
+            return 0
 
-    # 3) 소비기한 임박 D-2 (expire_date == 2026-11-01): 양송이버섯(J1702-00, shelf=4)
-    if key == ("J1702", "00") and d == date(2026, 10, 28):
-        return max(default_qty, needed + 24)
-    if key == ("J1702", "00") and date(2026, 10, 29) <= d <= date(2026, 10, 30):
-        return needed
+    # 3) 소비기한 임박 D-2 (expire_date == 2026-12-09): 양송이버섯(J1702-00, shelf=4)
+    if key == ("J1702", "00"):
+        if d == date(2026, 12, 5):
+            cover_base = calc_needed_qty(active_lots, d, BASE_DATE, ship_days)
+            return max(default_qty, cover_base + pending_qty + 18)
+        if date(2026, 12, 6) <= d <= date(2026, 12, 7):
+            return 0
 
     # 4) 재고 부족 (접수 주문 대비 재고 부족 2개): 브로콜리(국산 280-00), 오이(다다기계통 223-02)
-    if key in {("280", "00"), ("223", "02")} and date(2026, 10, 24) <= d <= date(2026, 10, 30):
+    if key in {("280", "00"), ("223", "02")} and date(2026, 12, 1) <= d <= date(2026, 12, 7):
         return needed
 
     # 5) 선입선출(소비기한 다른 로트 2개 이상) + 넉넉한 재고: 밤고구마(151-00), 양파(245-00)
     if key in {("151", "00"), ("245", "00")}:
         today_ship = ship_days[d][0] if d in ship_days else 0
-        if d == date(2026, 10, 29):
-            return max(default_qty, needed + 500)
-        if d == date(2026, 10, 30):
-            return max(default_qty, today_ship + 450)
+        if d == date(2026, 12, 3):
+            return max(default_qty, needed + 140)
+        if d == date(2026, 12, 7):
+            return max(default_qty, today_ship + pending_qty + 160)
 
-    # 6) 나머지 접수 주문 품종은 10-30 이전 마지막 경매일(10-26~10-30)에 접수 주문 + 여유분을 채워
-    #    시연 기준일에 의도하지 않은 대량 재고 부족(28종)이 생기지 않도록 조정
+    # 6) 나머지 접수 주문 품종은 12-07 이전 마지막 경매일(12-03~12-07)에 접수 주문 + 여유분을 채워
+    #    시연 기준일에 의도하지 않은 대량 재고 부족이 생기지 않도록 조정
     if (
         pending_qty > 0
-        and date(2026, 10, 26) <= d <= date(2026, 10, 30)
+        and date(2026, 12, 3) <= d <= date(2026, 12, 7)
         and not has_later_price_by_base
     ):
         cur_stock = sum(lot.current_qty for lot in active_lots if lot.current_qty > 0)
         future_ship = sum(
             q for sd, (q, _a) in ship_days.items() if d <= sd <= BASE_DATE
         )
-        target_min = future_ship + pending_qty + 80
+        target_min = future_ship + pending_qty + 30
         if cur_stock < target_min:
             return max(default_qty, target_min - cur_stock)
 
@@ -481,7 +479,7 @@ def verify_csvs(pending_by_key: dict[tuple[str, str], int]) -> None:
         key = (row["item_code"], row["kind_code"])
         auc = date.fromisoformat(row["auction_date"])
         exp = date.fromisoformat(row["expire_date"])
-        assert auc <= BASE_DATE, f"10-30 이후 입고 존재: {lid} {auc}"
+        assert auc <= BASE_DATE, f"{BASE_DATE} 이후 입고 존재: {lid} {auc}"
         assert (key, auc) not in seen_key_date, f"동일 품종·경매일 중복 입고: {key} {auc}"
         seen_key_date.add((key, auc))
 
@@ -511,7 +509,7 @@ def verify_csvs(pending_by_key: dict[tuple[str, str], int]) -> None:
 
     for row in dailies:
         d = date.fromisoformat(row["date"])
-        assert d <= BASE_DATE, f"10-30 이후 일별 행 존재: {d}"
+        assert d <= BASE_DATE, f"{BASE_DATE} 이후 일별 행 존재: {d}"
         key = (row["item_code"], row["kind_code"])
         sold = int(row["sold_qty"])
         amt = int(row["sales_amount"])
@@ -615,7 +613,7 @@ def verify_csvs(pending_by_key: dict[tuple[str, str], int]) -> None:
     ]
 
     assert len(expiring_lots) >= 2, "임박 로트 부족"
-    assert len(exact_1030_expire) >= 1, "10-30 만료 로트 없음"
+    assert len(exact_1030_expire) >= 1, f"{BASE_DATE} 만료 로트 없음"
     assert len(short_products) >= 1, "재고 부족 품종 없음"
     assert len(multi_lot_products) >= 2, "다중 소비기한 로트 품종 부족"
     assert len(ample_products) >= 2, "재고 넉넉 품종 부족"
@@ -623,14 +621,14 @@ def verify_csvs(pending_by_key: dict[tuple[str, str], int]) -> None:
     discard_rate = (total_discarded_lots / total_in_qty) * 100
     print("\n=== 10개 검증 항목 전부 통과 ===")
     print(f"- 총 입고량: {total_in_qty:,}kg / 총 판매량: {total_sold:,}kg / 총 폐기량: {total_discarded_lots:,}kg ({discard_rate:.2f}%)")
-    print(f"- 10-30 임박 로트(0~2일): {len(expiring_lots)}건 (당일 10-30 만료: {len(exact_1030_expire)}건)")
+    print(f"- {BASE_DATE} 임박 로트(0~2일): {len(expiring_lots)}건 (당일 {BASE_DATE} 만료: {len(exact_1030_expire)}건)")
     for r in expiring_lots:
         print(f"    * {r['lot_id']} {r['item_name']}({r['kind_name']}) expire={r['expire_date']} qty={r['current_qty']}kg")
-    print(f"- 10-30 재고 부족 품종: {len(short_products)}개")
+    print(f"- {BASE_DATE} 재고 부족 품종: {len(short_products)}개")
     for k, pq, sq in short_products:
         m = products[k]
         print(f"    * {k[0]}-{k[1]} {m.item_name}({m.kind_name}): 접수={pq}kg, 재고={sq}kg (부족 {pq - sq}kg)")
-    print(f"- 10-30 다중 로트(FEFO) 품종: {len(multi_lot_products)}개, 여유 재고 품종: {len(ample_products)}개")
+    print(f"- {BASE_DATE} 다중 로트(FEFO) 품종: {len(multi_lot_products)}개, 여유 재고 품종: {len(ample_products)}개")
 
 
 if __name__ == "__main__":

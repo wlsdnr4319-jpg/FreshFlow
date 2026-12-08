@@ -199,12 +199,12 @@ def main():
 
     expected_dir = {
         "produce_dev": "data",
-        "produce_demo_1210": "data_demo",
+        "produce_demo_1210": "data",
     }.get(engine.url.database)
 
     parser.add_argument(
         "--data-dir",
-        choices=("data", "data_demo"),
+        choices=("data",),
         default=expected_dir or "data",
     )
     parser.add_argument("--base-date", type=date.fromisoformat, help="기준 날짜 YYYY-MM-DD")

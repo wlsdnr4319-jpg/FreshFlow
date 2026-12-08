@@ -62,13 +62,13 @@ class BaseDateDiscardTest(fixtures.IsolatedContractMySQL, unittest.TestCase):
 
     def test_forward_date_and_demo_end(self):
         self.assertEqual(self.advance(NEXT).base_date, NEXT)
-        self.assertEqual(self.advance(date(2026, 12, 10)).base_date, date(2026, 12, 10))
-        for day in (START, date(2026, 12, 11)):
+        self.assertEqual(self.advance(date(2026, 12, 7)).base_date, date(2026, 12, 7))
+        for day in (START, date(2026, 12, 8)):
             with self.subTest(day=day), self.assertRaises(HTTPException) as error:
                 self.advance(day)
             self.assertEqual((error.exception.status_code, error.exception.detail["code"]), (400, "BAD_DATE"))
         with self.sessions() as db:
-            self.assertEqual(db.get(Setting, 1).base_date, date(2026, 12, 10))
+            self.assertEqual(db.get(Setting, 1).base_date, date(2026, 12, 7))
 
     def test_expiry_boundary_aggregation_stock_and_retry(self):
         with self.sessions.begin() as db:

@@ -20,7 +20,7 @@ from app.models.setting import Setting
 
 SOURCE_DIRS = {
     "produce_dev": PROJECT_ROOT / "data",
-    "produce_demo_1210": PROJECT_ROOT / "data_demo",
+    "produce_demo_1210": PROJECT_ROOT / "data",
 }
 DATA_DIR = SOURCE_DIRS.get(engine.url.database)
 
@@ -178,7 +178,7 @@ def save_predictions(result, base_date, *, check_setting_date=True):
 def main():
     parser = argparse.ArgumentParser(description="판매량 7일 예측 및 MySQL 저장")
     expected_dir = DATA_DIR.name if DATA_DIR is not None else None
-    parser.add_argument("--data-dir", choices=["data", "data_demo"], default=expected_dir)
+    parser.add_argument("--data-dir", choices=["data"], default=expected_dir)
     parser.add_argument("--base-date", type=date.fromisoformat, help="기준일 YYYY-MM-DD")
     parser.add_argument("--from-date", type=date.fromisoformat, help="일괄 적재 시작일 YYYY-MM-DD")
     parser.add_argument("--to-date", type=date.fromisoformat, help="일괄 적재 종료일 YYYY-MM-DD")

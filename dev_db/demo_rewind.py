@@ -1,15 +1,15 @@
 """시연 DB 를 시작 기준일 시점으로 맞추고, 그 뒤 데이터는 demo_stage_* 에 넣어 둔다.
 
-build_demo_db.py 가 data_demo 전체(~12-10)를 넣은 뒤 부른다. 날짜를 넘기면
+build_demo_db.py 가 data 전체(~12-07)를 넣은 뒤 부른다. 날짜를 넘기면
 backend/app/services/demo_replay_service.py 가 stage 에서 하루씩 꺼내 실제 출고·폐기 코드로 처리한다.
 
 - 경락가: 시작일 뒤는 stage 로
 - 주문: 시작일 뒤 주문은 stage 로. 시작일까지 주문 중 출고일이 시작일 뒤면 접수로 돌리고 출고 예정을 stage 로
 - 계약: 시작일 뒤에 시작하는 계약은 지움 (날짜를 넘기면 갱신 초안 → 자동 확정으로 생김)
 - 시작일 계약 기간의 주문은 그 계약가로 다시 매김 (계약에 없는 품종 줄은 뺌)
-- 입고 로트: CSV 의 남은 수량은 12-10 값이라, 생성기와 같은 방식(품종별 하루 출고량을 소비기한 빠른 로트부터)으로
-  시작일까지 다시 계산한다. 12-10 까지 돌려 CSV 와 같은지 먼저 확인한다
-실행: python dev_db/demo_rewind.py data_demo 2026-11-16
+- 입고 로트: CSV 의 남은 수량은 12-07 값이라, 생성기와 같은 방식(품종별 하루 출고량을 소비기한 빠른 로트부터)으로
+  시작일까지 다시 계산한다. 12-07 까지 돌려 CSV 와 같은지 먼저 확인한다
+실행: python dev_db/demo_rewind.py data 2026-11-16
 """
 import csv
 import json
@@ -19,7 +19,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA = ROOT / (sys.argv[1] if len(sys.argv) > 1 else "data_demo")
+DATA = ROOT / (sys.argv[1] if len(sys.argv) > 1 else "data")
 START = date.fromisoformat(sys.argv[2]) if len(sys.argv) > 2 else date(2026, 11, 16)
 sys.path.insert(0, str(ROOT / "backend"))
 
@@ -188,7 +188,7 @@ def main():
                 expire_date=r["expire_date"], in_qty=int(r["in_qty"]), in_price=int(r["in_price"])) for r in later_lots])
 
         counts = {t.name: db.execute(select(text("count(*)")).select_from(t)).scalar() for t in stage_metadata.sorted_tables}
-    print(f"시작일 {START}: 로트 상태 재계산(12-10 까지 CSV 와 일치 확인), 계약가로 다시 매긴 주문 {repriced}건(뺀 줄 {dropped}), "
+    print(f"시작일 {START}: 로트 상태 재계산(12-07 까지 CSV 와 일치 확인), 계약가로 다시 매긴 주문 {repriced}건(뺀 줄 {dropped}), "
           f"뒤 데이터 {counts}")
 
 

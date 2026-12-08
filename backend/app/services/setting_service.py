@@ -18,7 +18,7 @@ from app.services.price_contract_service import (
 )
 
 
-DEMO_END_DATE = date(2026, 12, 10)
+DEMO_END_DATE = date(2026, 12, 7)
 
 
 def _get_setting(db: Session, *, lock: bool = False) -> Setting:

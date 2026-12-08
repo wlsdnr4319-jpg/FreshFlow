@@ -251,3 +251,23 @@
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+/* 폐기 내역 탭 */
+.discards-tab .notice { margin: var(--space-2) 0; }
+.discards-summary { grid-template-columns: repeat(3, minmax(0, 12rem)); }
+.discards-grid { display: grid; grid-template-columns: minmax(16rem, 2fr) 3fr; gap: var(--space-3); align-items: start; }
+.discards-title { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-2); font-size: 16px; }
+.discards-tab tr.is-selected td { background: var(--color-primary-soft); }
+
+@media (max-width: 960px) {
+  .discards-grid { grid-template-columns: 1fr; }
+  .discards-summary { grid-template-columns: repeat(3, 1fr); }
+}
+
+/* 입고 로트 품종 검색 */
+.lot-search { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-2) 0; }
+.lot-search .input { width: 18em; }
+.lot-search .notice { margin: 0; }
+@media (max-width: 720px) {
+  .lot-search .input { width: 100%; }
+}

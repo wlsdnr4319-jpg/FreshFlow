@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '../../auth/AuthContext'
-import { addDays, fmt, nameOf } from '../../utils/format'
+import { addDays, fmt, matchesKorean, nameOf } from '../../utils/format'
 import { getLots, uploadLots } from '../../api/admin'
 
 const DAYS = ['일', '월', '화', '수', '목', '금', '토']
 const weekday = (date) => DAYS[new Date(date).getUTCDay()]
+const range = (from, to) => `${from.slice(5)}~${to.slice(5)}`
 const daysLeft = (expireDate, baseDate) => Math.round((new Date(expireDate) - new Date(baseDate)) / 86400000)
 
 function LotsTab() {
@@ -16,6 +17,7 @@ function LotsTab() {
   const [queryTo, setQueryTo] = useState(today)
   const [remaining, setRemaining] = useState(true)
   const [selectedDate, setSelectedDate] = useState('') // '' = 전체 날짜
+  const [q, setQ] = useState('') // 품종명·초성 검색
   const [sortOrder, setSortOrder] = useState('desc') // 'desc' 최신순 | 'asc' 오래된순
   const [openDates, setOpenDates] = useState(() => new Set()) // 기본은 모두 접힌 상태
   const [version, setVersion] = useState(0) // 올린 뒤 1 올려서 목록을 다시 받는다
@@ -80,9 +82,12 @@ function LotsTab() {
 
   if (!lots) return <p>불러오는 중…</p>
 
-  // 실제 입고된 날짜별 그룹 만들기
+  // 품종 검색 → 실제 입고된 날짜별 그룹 만들기
+  const shown = q.trim() ? lots.filter((l) => matchesKorean(nameOf(l), q)) : lots
+  const searchQty = shown.reduce((s, l) => s + l.in_qty, 0)
+  const searchAvgPrice = searchQty ? Math.round(shown.reduce((s, l) => s + l.in_qty * l.in_price, 0) / searchQty) : 0
   const groupMap = new Map()
-  for (const l of lots) {
+  for (const l of shown) {
     if (!groupMap.has(l.auction_date)) groupMap.set(l.auction_date, [])
     groupMap.get(l.auction_date).push(l)
   }
@@ -91,7 +96,7 @@ function LotsTab() {
   const effectiveDate = allDates.includes(selectedDate) ? selectedDate : ''
   const visibleDates = effectiveDate ? [effectiveDate] : allDates
 
-  const isGroupOpen = (d) => (effectiveDate ? true : openDates.has(d))
+  const isGroupOpen = (d) => (effectiveDate || q.trim() ? true : openDates.has(d)) // 검색 중이면 다 펼침
 
   function toggleGroup(d) {
     setOpenDates((prev) => {
@@ -106,6 +111,7 @@ function LotsTab() {
     ['오늘', today, today],
     ['7일', addDays(today, -6), today],
     ['30일', addDays(today, -29), today],
+    ['90일', addDays(today, -89), today],
   ]
 
   return (
@@ -193,7 +199,7 @@ function LotsTab() {
           value={effectiveDate}
           onChange={(e) => setSelectedDate(e.target.value)}
         >
-          <option value="">전체 날짜 ({allDates.length}일 · {lots.length}건)</option>
+          <option value="">전체 날짜 ({allDates.length}일 · {shown.length}건)</option>
           {allDates.map((d) => (
             <option key={d} value={d}>
               {d} ({weekday(d)}) · {groupMap.get(d).length}건
@@ -201,6 +207,25 @@ function LotsTab() {
           ))}
         </select>
       </form>
+
+      <div className="lot-search">
+        <input
+          className="input"
+          type="search"
+          placeholder="품종명·초성 검색 (예: 멜론, ㅁㄹ)"
+          aria-label="품종 검색"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+        {q.trim() && (
+          <span className="notice" role="status">
+            {shown.length > 0
+              ? `${range(queryFrom, queryTo)} 입고 ${shown.length}건 · 총 ${fmt(searchQty)}kg · 평균 낙찰가 ${fmt(searchAvgPrice)}원/kg`
+              : '이 기간에 맞는 입고가 없습니다'}
+            {remaining && ' · 남은 것만 켜져 있어 다 팔린 입고는 빠져 있습니다'}
+          </span>
+        )}
+      </div>
 
       {allDates.length > 0 && (
         <div className="lot-group-controls">
@@ -213,7 +238,7 @@ function LotsTab() {
             >
               {sortOrder === 'desc' ? '최신순 ↓' : '오래된순 ↑'}
             </button>
-            {!effectiveDate && (
+            {!effectiveDate && !q.trim() && (
               <>
                 <button type="button" className="btn btn-sm" onClick={() => setOpenDates(new Set(visibleDates))}>
                   모두 펼치기

@@ -77,6 +77,53 @@ button.fc-summary-card.is-active {
   background: #fef2f2;
 }
 
+.forecast-table th,
+.forecast-table td {
+  font-variant-numeric: tabular-nums;
+  vertical-align: middle;
+}
+
+.forecast-table th.num,
+.forecast-table td.num {
+  white-space: nowrap;
+  padding-left: 14px;
+  padding-right: 14px;
+}
+
+.forecast-table .fc-col-rec {
+  width: 112px;
+}
+
+.forecast-table .fc-col-num {
+  width: 132px;
+}
+
+.forecast-table th.fc-col-stock {
+  width: 108px;
+  background: #edf5ef;
+  color: #1f4d2e;
+  font-weight: 700;
+}
+
+.forecast-table td.fc-col-stock {
+  background: #f4faf5;
+  font-weight: 600;
+  color: #1e3a28;
+}
+
+.forecast-table td.fc-col-stock.warn {
+  color: var(--color-danger);
+  font-weight: 700;
+}
+
+.forecast-table .row-urgent td.fc-col-stock {
+  background: #fee2e2;
+}
+
+.forecast-table .fc-col-price {
+  width: 220px;
+}
+
 .fc-recommend-val {
   font-size: 15px;
   font-weight: 700;

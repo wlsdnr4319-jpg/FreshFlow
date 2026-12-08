@@ -26,6 +26,7 @@ from app.schemas.order_detail import (
     OrderStatus,
 )
 from app.services.inbound_service import get_base_date
+from app.services.notification_service import create_notification
 from app.services.price_contract_service import get_user_contract
 
 def get_my_order_detail(
@@ -370,6 +371,21 @@ def create_my_order(
                 )
                 for line in lines
             ])
+
+            client_name = (
+                db.scalar(select(Client.name).where(Client.client_id == client_id))
+                or client_id
+            )
+            first_item = lines[0].item_name
+            extra = f" 외 {len(lines) - 1}건" if len(lines) > 1 else ""
+            create_notification(
+                db,
+                target_role="admin",
+                target_client_id=None,
+                event_type="ORDER_CREATED",
+                order_id=order_id,
+                message=f"{client_name} 새 주문 접수 ({order_id} · {first_item}{extra})",
+            )
 
             result = OrderCreateResponse(
                 order_id=order_id,

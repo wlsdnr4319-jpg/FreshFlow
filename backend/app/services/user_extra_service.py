@@ -11,6 +11,7 @@ from sqlalchemy import case, select, tuple_
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.models import Client, CustomerOrder, ItemRequest, OrderLine, PriceContract, Product
+from app.services.notification_service import create_notification
 from app.schemas.user_extra import (
     ItemRequestCreate,
     ItemRequestDecision,
@@ -148,11 +149,26 @@ def create_request(sessions: sessionmaker, client_id: str, request: ItemRequestC
             raise _error(400, "NOT_REQUESTABLE", "이미 계약에 있거나 지금 공급할 수 없는 품종입니다")
         if key in _pending_keys(db, client_id):
             raise _error(409, "DUPLICATE_REQUEST", "이미 요청한 품종입니다. 담당자 확인을 기다려 주세요")
+        today = _contract_setting(db).base_date
         row = ItemRequest(client_id=client_id, item_code=key[0], kind_code=key[1], memo=request.memo or None,
-                          status="요청", requested_at=datetime.now())
+                          status="요청", requested_at=datetime.combine(today, datetime.now().time()))
         db.add(row)
         db.flush()
-        return _out(row, client, db.get(Product, key))
+        product = db.get(Product, key)
+        prod_label = (
+            f"{product.item_name} ({product.kind_name})"
+            if product and product.kind_name and product.kind_name != product.item_name
+            else (product.item_name if product else f"{key[0]}/{key[1]}")
+        )
+        create_notification(
+            db,
+            target_role="admin",
+            target_client_id=None,
+            event_type="ITEM_REQUEST_CREATED",
+            order_id=f"REQ-{row.request_id}",
+            message=f"{client.name} 품종 추가 요청 ({prod_label})",
+        )
+        return _out(row, client, product)
 
 
 # 54번 (admin). 요청 목록
@@ -189,6 +205,26 @@ def decide_request(sessions: sessionmaker, request_id: int, decision: ItemReques
         row.status = decision.action
         row.reply = decision.reply or None
         row.handled_by = admin_id
-        row.handled_at = datetime.now()
+        row.handled_at = datetime.combine(setting.base_date, datetime.now().time())
         db.flush()
-        return _out(row, db.get(Client, row.client_id), db.get(Product, key))
+        product = db.get(Product, key)
+        prod_label = (
+            f"{product.item_name} ({product.kind_name})"
+            if product and product.kind_name and product.kind_name != product.item_name
+            else (product.item_name if product else f"{key[0]}/{key[1]}")
+        )
+        if decision.action == "반영":
+            msg = f"요청하신 '{prod_label}' 품종이 계약에 반영되었습니다."
+            ev = "ITEM_REQUEST_APPROVED"
+        else:
+            msg = f"요청하신 '{prod_label}' 품종이 거절되었습니다." + (f" ({row.reply})" if row.reply else "")
+            ev = "ITEM_REQUEST_REJECTED"
+        create_notification(
+            db,
+            target_role="user",
+            target_client_id=row.client_id,
+            event_type=ev,
+            order_id=f"REQ-{row.request_id}",
+            message=msg,
+        )
+        return _out(row, db.get(Client, row.client_id), product)

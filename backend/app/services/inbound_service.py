@@ -272,8 +272,12 @@ def list_lots(
     from_date: date | None = None,
     to_date: date | None = None,
     remaining: bool = False,
+    discarded: bool = False,
 ) -> list[LotItem]:
-    """List inbound lots up to `setting.base_date` with optional filters."""
+    """List inbound lots up to `setting.base_date` with optional filters.
+
+    discarded=True: 폐기된 건만, 기간은 경매일이 아니라 폐기일 기준.
+    """
     base_date = get_base_date(db)
     resolved_to = to_date or base_date
     resolved_from = from_date or (resolved_to - timedelta(days=29))
@@ -296,11 +300,11 @@ def list_lots(
             (InventoryLot.item_code == Product.item_code)
             & (InventoryLot.kind_code == Product.kind_code),
         )
-        .where(
-            InventoryLot.auction_date >= resolved_from,
-            InventoryLot.auction_date <= effective_to,
-        )
     )
+    period_col = InventoryLot.discarded_date if discarded else InventoryLot.auction_date
+    stmt = stmt.where(period_col >= resolved_from, period_col <= effective_to)
+    if discarded:
+        stmt = stmt.where(InventoryLot.discarded_qty > 0)
 
     if item_code is not None and item_code.strip():
         stmt = stmt.where(InventoryLot.item_code == item_code.strip())
@@ -309,7 +313,7 @@ def list_lots(
     if remaining:
         stmt = stmt.where(InventoryLot.current_qty > 0)
 
-    stmt = stmt.order_by(InventoryLot.auction_date.desc(), InventoryLot.lot_id.desc())
+    stmt = stmt.order_by(period_col.desc(), InventoryLot.lot_id.desc())
     rows = db.execute(stmt).all()
     return [_to_lot_item(lot, product) for lot, product in rows]
 

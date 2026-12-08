@@ -75,7 +75,7 @@ API는 54개입니다 (42·43번은 박솔원 명세에서 보충, 44·45번은 
 | 24 | 출고 | POST | `/api/admin/orders/{order_id}/ship` | 없음 | 출고일, 품종별로 줄인 입고 건 | admin | 16, 23 | 박솔원 |
 | 25 | 주문 취소 (admin) | POST | `/api/admin/orders/{order_id}/cancel` | 없음 | 바뀐 상태 | admin | 07 | 박솔원 |
 | 26 | 입고 등록 (낙찰 내역 CSV) | POST | `/api/admin/lots/upload` | CSV 파일, `confirm` | 저장 건수, 오류 줄, 이미 입고된 것과 같은 줄 | admin | 18, 19, 20 | 소수민 |
-| 27 | 입고 건 목록 | GET | `/api/admin/lots` | 품종, 입고 기간, 남은 것만 | 입고 건 목록 | admin | 20 | 소수민 |
+| 27 | 입고 건 목록 | GET | `/api/admin/lots` | 품종, 입고 기간, 남은 것만, 폐기된 것만 | 입고 건 목록 | admin | 20 | 소수민 |
 | 28 | 소비기한 고치기 | PATCH | `/api/admin/lots/{lot_id}` | 소비기한 | 바뀐 입고 건 | admin | 19 | 소수민 |
 | 29 | 품종별 재고 | GET | `/api/admin/inventory` | 분류, 검색어 | 품종별 총 재고·출고 전 주문·쓸 수 있는 재고·임박 양 | admin | 21 | 소수민 |
 | 30 | 소비기한별 재고 | GET | `/api/admin/inventory/{item_code}/{kind_code}` | 없음 | 소비기한 이른 순 입고 건, 경매일·입고량·잔량, 남은 일수 | admin | 22 | 소수민 |
@@ -599,6 +599,7 @@ item_code,kind_code,auction_date,in_qty,in_price
 ```
 
 - `from`·`to`는 경매일(입고일) 기준이고, `remaining=true`면 `current_qty > 0`인 건만입니다.
+- `discarded=true`면 폐기된 건(`discarded_qty > 0`)만 주고, `from`·`to`는 **폐기일** 기준, 정렬은 폐기일 최근부터입니다. 재고·입고 화면 '폐기 내역' 탭이 씁니다 (2026-12-08). 손실 = `discarded_qty × in_price` (대시보드 이번 달 폐기 손실과 같은 계산).
 - `PATCH /api/admin/lots/{lot_id}`은 `{ "expire_date": "2026-11-18" }`만 받습니다. `auction_date`보다 앞이거나 이미 폐기한 건이면 400입니다.
 
 ### 29. 품종별 재고 `GET /api/admin/inventory?category=서류&q=고구마`

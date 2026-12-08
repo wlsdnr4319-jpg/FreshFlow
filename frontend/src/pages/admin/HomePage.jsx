@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { confirmPriceAlert, getAlerts, getDashboard, getOrders } from '../../api/admin'
 import { useAuth } from '../../auth/AuthContext'
+import FreshFlowPet from '../../components/mascot/FreshFlowPet'
 import { addDays, fmt, keyOf, nameOf } from '../../utils/format'
 import './HomePage.css'
 
@@ -205,6 +206,25 @@ function HomePage() {
 
   return (
     <div className="home-page">
+      <section className="admin-hero">
+        <div className="admin-hero-lead">
+          <div className="admin-hero-mascot" aria-hidden="true">
+            <FreshFlowPet size={126} />
+          </div>
+          <div className="admin-hero-text">
+            <h2>{account.name} 님, 오늘({account.base_date}) 운영 현황입니다</h2>
+            <p className="notice">
+              {allTodos.length === 0
+                ? '지금 바로 처리할 급한 항목이 없습니다. 오늘 운영 상태가 안정적입니다.'
+                : `지금 확인할 항목 ${allTodos.length}건 · 출고 대기 ${pendingOrders.length}건 · 재고 부족 ${stockAlerts.length}종 · 계약 확인 ${contractCount}건`}
+            </p>
+          </div>
+        </div>
+        <Link className="btn btn-sm" to="/admin/dashboard">
+          매출 대시보드 보기 →
+        </Link>
+      </section>
+
       <div className="home-cards">
         {summaryCards.map((c) => (
           <Link key={c.title} to={c.to} className={`home-card home-card-${c.tone}`}>

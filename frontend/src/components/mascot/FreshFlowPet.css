@@ -1,0 +1,24 @@
+.ff-pet { display: inline-block; flex: 0 0 auto; overflow: visible; --ff-pointer-head-x: 0px; --ff-pointer-head-y: 0px; --ff-pointer-head-rotation: 0deg; --ff-pointer-eye-x: 0px; --ff-pointer-eye-y: 0px; --ff-manual-eye-x: 0px; --ff-manual-eye-y: 0px; --ff-pet-scale: 1; --ff-auto-head-rotation: 0deg; --ff-auto-tail-rotation: 0deg; }
+.ff-pet__motion { position: relative; transform: translate3d(0, var(--ff-breathe-y, 0px), 0) scaleY(var(--ff-breathe-scale, 1)); transform-origin: bottom center; }
+.ff-pet__canvas { position: relative; transform-origin: top left; overflow: visible; }
+.ff-pet__layer, .ff-pet__head, .ff-pet__eyes, .ff-pet__mesh-layer, .ff-pet__unified-layer, .ff-pet__connection-patch { position: absolute; display: block; }
+.ff-pet__body-head { position: absolute; inset: 0; pointer-events: none; }
+.ff-pet__layer { max-width: none; pointer-events: none; user-select: none; }
+.ff-pet__mesh-layer { width: 1535px; height: 1024px; max-width: none; pointer-events: none; }
+.ff-pet__unified-layer { width: 1535px; height: 1024px; max-width: none; pointer-events: none; }
+.ff-pet__connection-patch { z-index: 2; max-width: none; pointer-events: none; user-select: none; }
+.ff-pet__connection-patch--tail { z-index: 0; }
+.ff-pet__connection-patch--head { z-index: 2; }
+.ff-pet__head { overflow: visible; transform: translate3d(var(--ff-pointer-head-x, 0px), var(--ff-pointer-head-y, 0px), 0) rotate(calc(var(--ff-manual-head-rotation, 0deg) + var(--ff-pointer-head-rotation, 0deg) + var(--ff-auto-head-rotation, 0deg))); }
+.ff-pet__head--integrated { transform: none; }
+.ff-pet__tail { transform: rotate(calc(var(--ff-manual-tail-rotation, 0deg) + var(--ff-auto-tail-rotation, 0deg))); }
+.ff-pet__head > .ff-pet__layer { inset: 0; width: 100%; height: 100%; }
+.ff-pet__eyes { inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; transform: translate3d(calc((var(--ff-pointer-eye-x, 0px) + var(--ff-manual-eye-x, 0px)) / var(--ff-pet-scale)), calc((var(--ff-pointer-eye-y, 0px) + var(--ff-manual-eye-y, 0px)) / var(--ff-pet-scale)), 0); }
+.ff-pet__eyes--mesh { transform-origin: 753px 676px; }
+.ff-pet__eyes--unified { z-index: 3; }
+.ff-pet-eye--open { fill: #3f1e00; }
+.ff-pet-eye--closed { fill: none; stroke: #3f1e00; stroke-linecap: round; stroke-width: 13; }
+.ff-pet__canvas--debug { outline: 2px dashed rgba(255,72,72,.7); background-image: linear-gradient(rgba(255,72,72,.16) 1px, transparent 1px), linear-gradient(90deg, rgba(255,72,72,.16) 1px, transparent 1px); background-size: 128px 128px; }
+.ff-pet__debug-point { position: absolute; z-index: 5; width: 22px; height: 22px; border: 3px solid #ff4848; border-radius: 50%; transform: translate(-50%, -50%); }
+.ff-pet__debug-point--head { left: 804px; top: 644px; }
+.ff-pet__debug-point--tail { left: 545px; top: 787px; }

@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { homePath, useAuth } from '../auth/AuthContext'
+import FreshFlowPet from '../components/mascot/FreshFlowPet'
 import './LoginPage.css'
 
 function LoginPage() {
   const { account, login } = useAuth()
   const [error, setError] = useState('')
+  const [loginFocused, setLoginFocused] = useState(false)
 
   // 로그인 성공하면 account가 생겨서 여기서 자동으로 홈으로 간다
   if (account) return <Navigate to={homePath(account.role)} replace />
@@ -23,15 +25,29 @@ function LoginPage() {
   return (
     <div className="login-wrap">
       <form className="login-card" onSubmit={handleSubmit}>
-        <h1>🌿 FreshFlow 로그인</h1>
-        <label>
-          아이디
-          <input className="input" name="login_id" autoComplete="username" required />
-        </label>
-        <label>
-          비밀번호
-          <input className="input" name="password" type="password" autoComplete="current-password" required />
-        </label>
+        <div className="login-brand">
+          <div className="login-mascot">
+            <FreshFlowPet size={210} loginFocused={loginFocused} />
+          </div>
+          <h1>FreshFlow</h1>
+          <p className="login-sub">농산물 도매 재고·발주 관리</p>
+        </div>
+        <div
+          className="login-fields"
+          onFocus={() => setLoginFocused(true)}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget)) setLoginFocused(false)
+          }}
+        >
+          <label>
+            아이디
+            <input className="input" name="login_id" autoComplete="username" required />
+          </label>
+          <label>
+            비밀번호
+            <input className="input" name="password" type="password" autoComplete="current-password" required />
+          </label>
+        </div>
         {error && (
           <p role="alert" className="warn">
             {error}

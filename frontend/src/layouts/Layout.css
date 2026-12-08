@@ -10,18 +10,48 @@
   background: var(--color-surface);
   border-right: 1px solid var(--color-border);
 }
-.layout-brand { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-1); font-size: 16px; }
-.brand-logo {
-  display: inline-flex;
+.layout-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px 12px;
+  margin-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+}
+.brand-mascot {
+  width: 56px;
+  height: 54px;
+  flex-shrink: 0;
+  display: flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  background: var(--color-primary);
-  font-size: 14px;
+  border-radius: 50%;
+  background: #eef7f1;
+  overflow: visible;
 }
-.layout-role { margin: 0 0 var(--space-3); padding: 0 var(--space-1); font-size: var(--text-sm); color: var(--color-text-sub); }
+.brand-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  position: relative;
+  z-index: 1;
+}
+.brand-text strong {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--color-primary);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+.layout-role {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 .layout-nav a { padding: 8px 12px; border-radius: 7px; color: #374151; font-weight: 600; text-decoration: none; }
 .layout-nav a:hover { background: var(--color-surface-sub); }
@@ -52,7 +82,9 @@
     padding: var(--space-2); overflow-x: auto; white-space: nowrap;
     border-right: 0; border-bottom: 1px solid var(--color-border);
   }
-  .layout-brand strong, .layout-role { display: none; }
+  .layout-brand { padding: 0 4px 0 0; margin: 0; border-bottom: 0; }
+  .brand-mascot { width: 36px; height: 34px; transform: scale(0.68); transform-origin: center; }
+  .brand-text { display: none; }
   .layout-nav a { padding: 6px 10px; }
   .layout-top { flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) var(--space-3); }
   .layout-user { display: none; }
